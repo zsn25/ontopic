@@ -22,7 +22,6 @@ import TopicBox, { Suggestions } from "./TopicBox.tsx";
 type Saved = { item: FeedItem; topics: string[] };
 type Loaded = FeedResponse & { at: number };
 
-const TOPICS_KEY = "topic-feed-topics";
 const LINKS_KEY = "topic-feed-links";
 const OFFICIAL_FIRST = 6;
 const CHECK_EVERY = 3 * 60_000;
@@ -41,7 +40,6 @@ function addTopics(topics: Topic[], labels: string[]): Topic[] {
   }
   return next;
 }
-const START = addTopics([], ["latest AI updates"]);
 
 function read<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) ?? "null") ?? fallback; } catch { return fallback; }
@@ -77,9 +75,9 @@ async function getFeed(query: string, signal?: AbortSignal): Promise<Loaded> {
 }
 
 export default function FeedPage() {
-  const [topics, setTopics] = useState<Topic[]>(START);
+  const [topics, setTopics] = useState<Topic[]>([]);
   const [saved, setSaved] = useState<Saved[]>([]);
-  const [ready, setReady] = useState(false); // true after reading this browser's saved topics
+  const [ready, setReady] = useState(false); // true after reading the address and this browser's added links
   const [feed, setFeed] = useState<Loaded | null>(null);
   const [waiting, setWaiting] = useState<Loaded | null>(null); // newer posts, shown only when asked for
   const [busy, setBusy] = useState(true);
@@ -89,7 +87,6 @@ export default function FeedPage() {
   const [source, setSource] = useState<SourceId | null>(null);
   const [kind, setKind] = useState<Kind | null>(null);
   const [newest, setNewest] = useState(false);
-  const [notAdded, setNotAdded] = useState<string | null>(null); // asked for, but five topics are already followed
   const [exploring, setExploring] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [wide, setWide] = useState(false); // room for two columns of posts
@@ -106,15 +103,11 @@ export default function FeedPage() {
   const query = topics.map((t) => t.keyword).join(", ");
 
   useEffect(() => {
-    // A link can carry a topic, as in /?topic=cricket
+    // Every visit starts on the main page, unless the link carries a topic, as in /?topic=cricket
     const asked = new URLSearchParams(window.location.search).get("topic");
-    const stored = read<Topic[] | null>(TOPICS_KEY, null);
-    const first = asked ? addTopics(stored ?? [], [asked]) : stored ?? START;
-    setTopics(first);
     if (asked) {
-      write(TOPICS_KEY, first);
-      window.history.replaceState(null, "", "/"); // so a reload doesn't add it again
-      setNotAdded(first.length === stored?.length && !first.some((t) => t.keyword.toLowerCase() === parseKeywords(asked)[0]?.toLowerCase()) ? asked : null);
+      setTopics(addTopics([], [asked]));
+      window.history.replaceState(null, "", "/"); // so a reload goes to the main page
     }
     setSaved(read(LINKS_KEY, []));
     setReady(true);
@@ -160,9 +153,7 @@ export default function FeedPage() {
   }, [feed, busy, query]);
 
   function changeTopics(next: Topic[]) {
-    setNotAdded(null);
     setTopics(next);
-    write(TOPICS_KEY, next);
   }
   function add(labels: string[]) {
     const next = addTopics(topics, labels);
@@ -222,7 +213,6 @@ export default function FeedPage() {
         <button type="button" aria-pressed={explore} onClick={() => setExploring(!exploring)} className="min-h-11 underline-offset-8 hover:underline">{explore ? "My feed" : "Explore"}</button>
       )}>
         <TopicBox topics={topics} max={MAX_KEYWORDS} onAdd={add} onRemove={(t) => changeTopics(topics.filter((x) => x !== t))} />
-        {notAdded && <p role="status" className="mt-6 text-lg">You already follow {MAX_KEYWORDS} topics. Remove one to add “{notAdded}”.</p>}
         {!explore && !full && <div className="mt-3 sm:mt-6"><Suggestions topics={topics} onAdd={add} oneRow /></div>}
       </SiteHeader>
 
