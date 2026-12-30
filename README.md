@@ -2,6 +2,8 @@
 
 A working prototype that brings recent posts on your topics from six platforms into one feed: YouTube, Instagram, X, Facebook, Bluesky and Mastodon. Matching words are marked in each topic's colour, so you can see why a post is there.
 
+Live: https://ontopic.vercel.app
+
 ## Run it
 
 You need Node.js 22.18 or newer.
