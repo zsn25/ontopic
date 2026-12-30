@@ -69,7 +69,7 @@ export function DeckLoading() {
     <div aria-hidden="true" className="overflow-hidden pb-5">
       <div className="wait relative mx-auto h-76 w-[min(82vw,31rem)] perspective-[1100px] sm:h-88">
         {[-1, 1, 0].map((off) => (
-          <div key={off} className="absolute inset-x-0 top-0 h-68 rounded-3xl bg-deep sm:h-80"
+          <div key={off} className="absolute inset-x-0 top-0 h-68 rounded-3xl bg-lift sm:h-80"
             style={{ transform: `translateX(${off * 56}%) translateZ(${-Math.abs(off) * 190}px) rotateY(${off * -42}deg)` }} />
         ))}
       </div>

@@ -14,6 +14,7 @@ import Explore, { GLOBE, PopularWords } from "./Explore.tsx";
 import { NAMES, PlatformIcon } from "./icons.tsx";
 import type { Topic } from "./pens.ts";
 import Matches from "./Matches.tsx";
+import Stage from "./Stage.tsx";
 import Post, { timeAgo } from "./Post.tsx";
 import Summary from "./Summary.tsx";
 import TopicBox, { Suggestions } from "./TopicBox.tsx";
@@ -213,8 +214,8 @@ export default function FeedPage() {
 
   return (
     <>
-      {/* The first screen lies on old newspapers; the feed keeps a plain violet stage. */}
-      <div className={explore ? "newsroom relative isolate overflow-hidden" : ""}>
+      {/* The first screen lies on old newspapers; the feed lies on a photo of the newest topic. */}
+      <Stage keyword={explore ? "" : topics.at(-1)?.keyword ?? ""} newsroom={explore} spare={stories[0]?.image?.url}>
       {explore && <img src="/hero/newspapers.webp" alt="" className="absolute inset-0 -z-10 size-full bg-paper object-cover" />}
       {explore && <div className="absolute inset-0 -z-10 bg-night/30" />}
       <SiteHeader action={topics.length > 0 && (
@@ -225,9 +226,9 @@ export default function FeedPage() {
         {!explore && !full && <div className="mt-3 sm:mt-6"><Suggestions topics={topics} onAdd={add} oneRow /></div>}
       </SiteHeader>
 
-      {!explore && query && <div className="-mt-px bg-violet text-white"><Matches topics={query} /></div>}
+      {!explore && query && <Matches topics={query} />}
 
-      {/* The violet stage: a globe to start with, or the top stories of the feed. */}
+      {/* A globe to start with, or the top stories of the feed. */}
       {explore ? (
         <div>
           <div className="mx-auto grid max-w-[78rem] items-center gap-x-10 px-4 pb-8 sm:px-6 lg:grid-cols-2">
@@ -242,10 +243,10 @@ export default function FeedPage() {
           </div>
         </div>
       ) : stories.length >= 3 && !source && !kind && !newest && (
-        <div className="-mt-px bg-violet text-white"><Deck key={query} items={stories} onOpen={openPost} /></div>
+        <Deck key={query} items={stories} onOpen={openPost} />
       )}
-      {!explore && busy && !feed && <div className="-mt-px bg-violet"><DeckLoading /></div>}
-      </div>
+      {!explore && busy && !feed && <DeckLoading />}
+      </Stage>
 
       <div className="mx-auto max-w-[78rem] px-4 pb-16 sm:px-6">
         {explore ? <Explore topics={topics} full={full} onAdd={add} /> : (

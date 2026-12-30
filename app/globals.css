@@ -65,3 +65,14 @@
   .mark-new, .wait { animation: none; }
   .deck-card, .tilt, .press { transition: none; }
 }
+
+/* The photo behind the top of the feed: dark where the words are, clear in the middle, and it melts into the page below. */
+.backdrop { animation: appear 0.7s ease-out; }
+@keyframes appear { from { opacity: 0; } }
+.backdrop-shade { background: linear-gradient(to bottom, rgb(23 15 46 / 0.72), rgb(23 15 46 / 0.42) 13rem, rgb(23 15 46 / 0.2) 60%, var(--color-night) 97%); }
+.backdrop-person { mask-image: linear-gradient(to right, transparent, #000 45%), linear-gradient(to top, transparent, #000 40%); mask-composite: intersect; }
+
+/* The scoreboard at a cricket ground. */
+.scoreboard { background: rgb(14 9 30 / 0.86); backdrop-filter: blur(14px); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16), 0 14px 30px rgb(8 4 20 / 0.45); transition: translate 0.2s ease-out; }
+.scoreboard:hover { translate: 0 -4px; }
+@media (prefers-reduced-motion: reduce) { .backdrop { animation: none; } .scoreboard { transition: none; } }

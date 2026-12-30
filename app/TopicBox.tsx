@@ -26,7 +26,7 @@ export default function TopicBox({ topics, max, onAdd, onRemove }: Props) {
       <h1 className="py-1 in-[.newsroom]:torn in-[.newsroom]:bg-paper in-[.newsroom]:px-4 in-[.newsroom]:pt-3 in-[.newsroom]:pb-4 in-[.newsroom]:font-news in-[.newsroom]:text-ink">What's new in</h1>
       {topics.map((t) => (
         <button key={t.label} type="button" aria-label={`Remove topic ${t.label}`} onClick={() => { onRemove(t); input.current?.focus({ preventScroll: true }); }}
-          className={`group flex min-h-11 max-w-full items-center gap-2 px-2.5 pt-0.5 pb-1 sm:gap-3 sm:px-3 sm:pt-1 sm:pb-2 block-3d press rounded-xl text-ink [--edge:var(--color-deep)] ${PENS[t.color]}`}>
+          className={`group flex min-h-11 max-w-full items-center gap-2 px-2.5 pt-0.5 pb-1 sm:gap-3 sm:px-3 sm:pt-1 sm:pb-2 block-3d press rounded-xl text-ink [--edge:rgb(11_6_25/0.7)] ${PENS[t.color]}`}>
           <span className="truncate pb-1 group-hover:line-through group-hover:decoration-4">{t.label}</span>
           <svg viewBox="0 0 12 12" aria-hidden="true" className="size-4 shrink-0 stroke-current stroke-[2.5] sm:size-5"><path d="M1 1l10 10M11 1L1 11" /></svg>
         </button>

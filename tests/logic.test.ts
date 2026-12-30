@@ -7,6 +7,7 @@ import { type BlueskyPost, fromBluesky } from "../lib/bluesky.ts";
 import { colouredPosts, isTidyTitle, leadWithPicture, topStories, twoColumns } from "../lib/layout.ts";
 import { about, dates, isCricket, isCricketTalk, pick, readLeague, readTours } from "../lib/cricket.ts";
 import { isKnown } from "../lib/known.ts";
+import { ownBackdrop, pickPhoto } from "../lib/backdrop.ts";
 import { guideFor } from "../lib/guide.ts";
 import { isAbout, relevance, score, seconds, trustedFirst } from "../lib/trust.ts";
 import { popularWords } from "../lib/popular.ts";
@@ -176,6 +177,18 @@ test("music starts with official songs, and other topics are a normal search", (
   assert.ok(guideFor("music")!.isOfficial.test("SZA - Low (Official Video)") && !guideFor("music")!.isOfficial.test("My music room tour"));
   assert.equal(guideFor("imran hashmi song")?.category, "10");
   assert.equal(guideFor("climate"), null);
+});
+
+test("the background shows the topic", () => {
+  assert.equal(ownBackdrop("cricket")?.url, "/topics/cricket.webp");
+  assert.equal(ownBackdrop("AI")?.url, "/topics/ai.webp");
+  assert.equal(ownBackdrop("pottery"), null);
+  const page = (title: string, index: number, pageimage: string, width = 1280, height = 850) => ({ title, index, pageimage, thumbnail: { source: `https://x/${pageimage}`, width, height } });
+  assert.equal(pickPhoto([page("Pottery", 1, "Pots.jpg")], "pottery")?.credit?.title, "Pottery");
+  // A person's photo is tall, a logo is no photo, and a page about something else isn't used.
+  assert.equal(pickPhoto([page("Emraan Hashmi", 1, "Emraan.jpg", 382, 556)], "imran hashmi song")?.tall, true);
+  assert.equal(pickPhoto([page("Chess.com", 1, "Chess_logo.svg")], "chess"), null);
+  assert.equal(pickPhoto([page("Weather", 1, "Rain.jpg")], "quidditch"), null);
 });
 
 test("a Test match box gives both innings and the best players", () => {
