@@ -39,8 +39,9 @@ The key stays on the server and is never sent to the browser. `.env.local` is ig
 Thousands of posts a day use a word like "cricket", so the word alone is not enough.
 
 1. **Only established accounts.** YouTube channels with 500,000+ subscribers; verified Bluesky accounts; Mastodon accounts with 1,000+ followers; for Instagram, X and Facebook, known official and news accounts, or a verified sharer. If a topic has fewer than five of these, the next best are allowed, but never the smallest.
-2. **Best first.** Followers count most, then views or likes, and a post loses points as it gets older (`lib/trust.ts`).
-3. **Cricket starts with today's matches.** Internationals, then leagues such as the IPL and Big Bash, then yesterday's results and tomorrow. Posts about those matches move up. Videos under a minute and "live score" streams are left out.
+2. **Relevance before newness.** A post scores most when its title is about the topic, its creator writes about the topic, and it has a story or picture. Then come followers, views and likes. Age only takes off a little (`lib/trust.ts`), and "Newest first" is there for people who want the latest.
+3. **Official first.** "music" starts with YouTube's own charts for India and the US, "film" and "gaming" with trailers from the studios' channels, and "cricket" with highlights from the ICC, broadcasters and leagues (`lib/guide.ts`). Related videos and posts follow. A search for a song or singer looks at songs of any age.
+4. **Cricket starts with scorecards.** Internationals, then leagues such as the IPL and Big Bash, then yesterday's results and tomorrow. Each card shows both scores, the best batter and the best bowler, read from Wikipedia. Videos under a minute and "live score" streams are left out.
 
 ## Where the data comes from
 
@@ -49,7 +50,7 @@ Thousands of posts a day use a word like "cricket", so the word alone is not eno
 | Videos | YouTube Data API | Official search with a free daily limit; also gives subscribers and views, used for ranking |
 | Today's cricket | [Wikipedia](https://en.wikipedia.org/wiki/Portal:Cricket) season pages (CC BY-SA) | Internationals and leagues in one open source, with scorecard links |
 | Posts | Mastodon public hashtags | Open and free |
-| Posts | Bluesky public search (verified or widely followed accounts, last 2 days) | Open and free, no key |
+| Posts | Bluesky public search (people who write about the topic and verified accounts, last 14 days; cricket 2) | Open and free, no key |
 | Instagram, X, Facebook | Public posts whose links people shared on Bluesky, checked with each platform's official embed service | These platforms have no free public search; scraping would break their rules |
 | Trending topics | Bluesky | Open and free; hidden if unavailable |
 
@@ -97,8 +98,9 @@ The first screen lies on real newspaper pages from the early 1900s. They are dec
 - Only cricket has a list of matches. Other sports get ranked posts, not fixtures.
 - Volunteers update Wikipedia, so a result can appear some hours after the match. It has no live scores.
 - Topics match words, not meaning, so an off-topic post that contains the word can appear.
-- "Updated" shows when the app last checked. To save free limits, YouTube results can be up to 30 minutes old.
-- Each topic uses its own YouTube search (cricket uses two), so many topics use the free limit faster.
+- "Updated" shows when the app last checked. To save free limits, YouTube searches can be up to 6 hours old, and official channels up to 1 hour.
+- YouTube allows 100 searches a day, and each new topic uses one. When they run out, "music", "film", "gaming" and "cricket" still show official videos, because reading a channel or chart isn't a search. Other topics show the other platforms until the next day.
+- Scores come from Wikipedia, whose editors usually add them after an innings or a match, so they are not live ball by ball.
 - Bluesky's keyless search is not guaranteed; if it refuses, the feed says so and carries on.
 - Instagram, X and Facebook show only posts that someone shared on Bluesky, not everything on those platforms. If Bluesky is down, these three stop too.
 - Facebook doesn't give the creator or time, so the feed shows who shared the post and when.

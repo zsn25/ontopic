@@ -10,7 +10,7 @@ export async function fetchJson<T>(url: string, init: RequestInit = {}, timeoutM
       ...init,
       headers: { "User-Agent": APP_NAME, ...init.headers },
       signal: AbortSignal.timeout(timeoutMs),
-      cache: "no-store", // we do our own caching below
+      ...(init.next ? {} : { cache: "no-store" as const }), // we do our own caching below, unless asked to keep it for longer
     });
     if (!res.ok) throw new HttpError(res.status, host);
     return (await res.json()) as T;

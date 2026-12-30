@@ -2,11 +2,12 @@ import { cached, fetchJson, HttpError } from "./http.ts";
 import { bluesky } from "./bluesky.ts";
 import { cricketMatches, isCricket, isCricketTalk } from "./cricket.ts";
 import { htmlToText, isEnglish, mentions } from "./keywords.ts";
+import { guideFor } from "./guide.ts";
 import { isKnown } from "./known.ts";
 import { dropCopies } from "./similar.ts";
 import { sharedPosts } from "./shared.ts";
 import { summaryIsOn } from "./summary.ts";
-import { score, seconds, trustedFirst } from "./trust.ts";
+import { isAbout, relevance, score, seconds, trustedFirst } from "./trust.ts";
 import type { FeedItem, FeedResponse, Match, SourceId, SourceStatus } from "./types.ts";
 
 const PER_SOURCE = 20;
@@ -36,76 +37,100 @@ const mostlyLatin = (text: string) => (text.match(/\p{Script=Latin}/gu)?.length 
 /** Streams named "LIVE: IND vs SA match score" are usually a scoreboard and someone talking. */
 const isScoreStream = (title: string) => /\blive\b/i.test(title) && /\b(match|score|vs?)\b/i.test(title);
 
+const MAX_OFFICIAL = 8;
+
 async function youtube(keyword: string): Promise<FeedItem[]> {
   const key = process.env.YOUTUBE_API_KEY;
   if (!key) throw new SourceError("YouTube isn't connected yet: it needs a free API key.");
-  type Result = {
-    items: {
-      id: { videoId: string };
-      snippet: { title: string; description: string; channelTitle: string; channelId: string; publishedAt: string; thumbnails: { high?: { url: string } } };
-    }[];
-  };
+  type Snippet = { title: string; description: string; channelTitle: string; channelId: string; publishedAt: string; categoryId?: string; thumbnails: { high?: { url: string } } };
+  type Found = { id: { videoId: string }; snippet: Snippet };
+  type Video = { id: string; snippet: Snippet; statistics: { viewCount?: string }; contentDetails: { duration: string } };
+  type Channel = { id: string; snippet: { title: string; description: string }; statistics: { subscriberCount?: string } };
+  const sport = isCricket(keyword);
   const matches = await matchesFor(keyword);
-  const lastWeek = new Date(Date.now() - 7 * 24 * 60 * MINUTE).toISOString().slice(0, 13) + ":00:00Z";
-  const params = new URLSearchParams({
-    part: "snippet",
-    type: "video",
-    order: "relevance", // date order brings mostly spam; we rank them ourselves
-    maxResults: "50", // one search costs the same for 5 or 50, so take many and keep the best
-    safeSearch: "moderate",
-    publishedAfter: lastWeek,
-    q: keyword,
-  });
-  if (isEnglish(keyword)) params.set("relevanceLanguage", "en");
+  const guide = guideFor(keyword);
+
+  // The key goes in a header, so it never appears in a URL or a log.
+  // Vercel keeps the answers and shares them between servers, because YouTube allows only 100 searches a day.
+  const HOUR = 3600;
+  const ask = <T>(path: string, params: Record<string, string>, keepFor = HOUR) =>
+    fetchJson<T>(`https://www.googleapis.com/youtube/v3/${path}?${new URLSearchParams(params)}`, { headers: { "X-Goog-Api-Key": key }, next: { revalidate: keepFor } });
+  const search = async (days: number) =>
+    (await ask<{ items: Found[] }>("search", {
+      part: "snippet", type: "video", safeSearch: "moderate", order: "relevance", maxResults: "50", // 50 results cost the same as 5, so take many and keep the best
+      ...(guide?.category ? { videoCategoryId: guide.category }
+        : { publishedAfter: `${new Date(Date.now() - days * 24 * 60 * MINUTE).toISOString().slice(0, 10)}T00:00:00Z` }), // a whole day, so the same question is reused
+      q: keyword, ...(isEnglish(keyword) && { relevanceLanguage: "en" }),
+    }, 6 * HOUR)).items;
+  // A channel's uploads are a playlist with the same id, starting with UU instead of UC.
+  const uploads = async (channel: string, days: number): Promise<Found[]> =>
+    (await ask<{ items: { snippet: Snippet & { resourceId: { videoId: string } } }[] }>("playlistItems", { part: "snippet", maxResults: "50", playlistId: channel.replace(/^UC/, "UU") })).items
+      .filter((i) => Date.now() - Date.parse(i.snippet.publishedAt) < days * 24 * 60 * MINUTE).map((i) => ({ id: { videoId: i.snippet.resourceId.videoId }, snippet: i.snippet }));
+  const chart = async (category: string, region: string): Promise<Found[]> =>
+    (await ask<{ items: Video[] }>("videos", { part: "snippet", chart: "mostPopular", videoCategoryId: category, regionCode: region, maxResults: "50" })).items
+      .filter((v) => v.snippet.categoryId === category).map((v) => ({ id: { videoId: v.id }, snippet: v.snippet }));
+  const groups = <T>(all: T[]) => Array.from({ length: Math.ceil(all.length / 50) }, (_, i) => all.slice(i * 50, i * 50 + 50)); // YouTube answers for 50 at a time
+
   try {
-    // The key goes in a header, so it never appears in a URL or a log.
-    const ask = <T>(path: string) => fetchJson<T>(`https://www.googleapis.com/youtube/v3/${path}`, { headers: { "X-Goog-Api-Key": key } });
-    // For cricket, a second search asks for the most watched highlights of the last 2 days, because
-    // YouTube's "relevance" misses many of them. If it fails, the first search is enough.
-    const games = new URLSearchParams(params);
-    games.set("q", `${keyword} highlights`);
-    games.set("order", "viewCount");
-    games.set("publishedAfter", new Date(Date.now() - 48 * 60 * MINUTE).toISOString().slice(0, 13) + ":00:00Z");
-    const results = await Promise.all([ask<Result>(`search?${params}`), isCricket(keyword) ? ask<Result>(`search?${games}`).catch(() => ({ items: [] })) : { items: [] }]);
-    const data = [...new Map(results.flatMap((r) => r.items).map((i) => [i.id.videoId, i])).values()];
+    // Official videos don't need a search, so they are still here when today's searches are used up.
+    const lists = guide?.chart ? ["IN", "US"].map((region) => chart(guide.chart!, region)) : (guide?.channels ?? []).map((channel) => uploads(channel, guide!.days));
+    const [general, ...official] = await Promise.allSettled([search(sport ? 7 : 30), ...lists]);
+    const extra = official.flatMap((list) => (list.status === "fulfilled" ? list.value : []));
+    if (general.status === "rejected" && !extra.length) throw general.reason;
+    const fromGuide = new Set(extra.map((i) => i.id.videoId));
+    const data = [...new Map([...extra, ...(general.status === "fulfilled" ? general.value : [])].map((i) => [i.id.videoId, i])).values()];
     if (!data.length) return [];
-    const groups = <T>(all: T[]) => (all.length > 50 ? [all.slice(0, 50), all.slice(50)] : [all]); // YouTube answers for 50 at a time
-    // Two cheap extra questions (1 unit each, a search is 100): how big is the channel, and how many people watched?
-    type Video = { id: string; statistics: { viewCount?: string }; contentDetails: { duration: string } };
-    type Channel = { id: string; statistics: { subscriberCount?: string } };
+
+    // Two cheap extra questions (1 unit each): how many people watched, and how big is the channel and what is it about?
     const [videos, channels] = await Promise.all([
-      Promise.all(groups(data.map((i) => i.id.videoId)).map((ids) => ask<{ items: Video[] }>(`videos?part=statistics,contentDetails&maxResults=50&id=${ids.join(",")}`))),
-      Promise.all(groups([...new Set(data.map((i) => i.snippet.channelId))]).map((ids) => ask<{ items: Channel[] }>(`channels?part=statistics&maxResults=50&id=${ids.join(",")}`))),
+      Promise.all(groups(data.map((i) => i.id.videoId)).map((ids) => ask<{ items: Video[] }>("videos", { part: "statistics,contentDetails", maxResults: "50", id: ids.join(",") }))),
+      Promise.all(groups([...new Set(data.map((i) => i.snippet.channelId))]).map((ids) => ask<{ items: Channel[] }>("channels", { part: "snippet,statistics", maxResults: "50", id: ids.join(",") }))),
     ]);
     const facts = new Map(videos.flatMap((v) => v.items).map((v) => [v.id, { views: Number(v.statistics.viewCount ?? 0), length: seconds(v.contentDetails.duration) }]));
-    const subscribers = new Map(channels.flatMap((c) => c.items).map((c) => [c.id, Number(c.statistics.subscriberCount ?? 0)]));
+    const makers = new Map(channels.flatMap((c) => c.items).map((c) => [c.id, { subscribers: Number(c.statistics.subscriberCount ?? 0), bio: `${c.snippet.title} ${c.snippet.description}` }]));
+    const views = (i: Found) => facts.get(i.id.videoId)?.views ?? 0;
+    const maker = (i: Found) => makers.get(i.snippet.channelId) ?? { subscribers: 0, bio: "" };
+
+    // Under a minute is mostly clips copied for views; 0 is a stream that is still running, often only a fake scoreboard.
+    const watchable = data.filter((i) => (facts.get(i.id.videoId)?.length ?? 0) >= 60 && !isScoreStream(i.snippet.title) && (!isEnglish(keyword) || mostlyLatin(i.snippet.title)));
+    const isOfficial = (i: Found) => guide !== null && (fromGuide.has(i.id.videoId) || guide.category !== undefined) && maker(i).subscribers >= 500_000
+      && guide.isOfficial.test(i.snippet.title) && (!sport || aboutMatch(i.snippet.title, matches));
+    const onTopic = watchable.filter((i) => isOfficial(i) || mentions(i.snippet.title, keyword) || aboutMatch(i.snippet.title, matches) || isAbout(sport ? i.snippet.channelTitle : maker(i).bio, keyword)); // sports channels show many sports
     const good = trustedFirst(
-      // Under a minute is mostly clips copied for views; 0 is a stream that is still running, often only a fake scoreboard.
-      data.filter(({ id, snippet: { title } }) => (facts.get(id.videoId)?.length ?? 0) >= 60 && !isScoreStream(title) && (!isEnglish(keyword) || mostlyLatin(title))),
-      (i) => (subscribers.get(i.snippet.channelId) ?? 0) >= 500_000,
-      (i) => (subscribers.get(i.snippet.channelId) ?? 0) >= 50_000 && facts.get(i.id.videoId)!.views >= 5_000,
+      onTopic.length >= 5 ? onTopic : watchable.filter((i) => onTopic.includes(i) || !fromGuide.has(i.id.videoId)), // YouTube matches loosely
+      (i) => maker(i).subscribers >= 500_000 || (maker(i).subscribers >= 100_000 && isAbout(maker(i).bio, keyword)),
+      (i) => maker(i).subscribers >= 50_000 && views(i) >= 5_000,
     );
-    const items = good.map(({ id, snippet: s }): FeedItem => ({
-      id: `youtube:${id.videoId}`,
-      source: "youtube",
-      kind: "video",
-      title: htmlToText(s.title),
-      text: htmlToText(s.description),
-      creator: htmlToText(s.channelTitle),
-      creatorUrl: `https://www.youtube.com/channel/${s.channelId}`,
-      url: `https://www.youtube.com/watch?v=${id.videoId}`,
-      publishedAt: s.publishedAt,
-      followers: subscribers.get(s.channelId),
-      score: score({ followers: subscribers.get(s.channelId) ?? 0, reactions: facts.get(id.videoId)!.views, publishedAt: s.publishedAt }) + (aboutMatch(s.title, matches) ? 2 : 0),
-      image: s.thumbnails.high ? { url: s.thumbnails.high.url, alt: "", width: 16, height: 9, count: 1 } : null,
-      embedUrl: `https://www.youtube-nocookie.com/embed/${id.videoId}`,
-    }));
-    // YouTube matches loosely, so prefer videos with the keyword in the title.
-    const onTopic = items.filter((i) => mentions(i.title, keyword) || aboutMatch(i.title, matches));
-    return onTopic.length >= 5 ? onTopic : items;
+
+    const items = good.map((i): FeedItem => {
+      const { id, snippet: s } = i;
+      const official = isOfficial(i);
+      const relevant = relevance({ headline: htmlToText(s.title), text: s.description, bio: maker(i).bio }, keyword) + (aboutMatch(s.title, matches) ? 1.5 : 0) + (official ? 5 : 0);
+      return {
+        id: `youtube:${id.videoId}`,
+        source: "youtube",
+        kind: "video",
+        title: htmlToText(s.title),
+        text: htmlToText(s.description),
+        creator: htmlToText(s.channelTitle),
+        creatorUrl: `https://www.youtube.com/channel/${s.channelId}`,
+        url: `https://www.youtube.com/watch?v=${id.videoId}`,
+        publishedAt: s.publishedAt,
+        followers: maker(i).subscribers,
+        official: official || undefined,
+        score: score({ followers: maker(i).subscribers, reactions: views(i), publishedAt: s.publishedAt, relevance: relevant, fade: sport ? 0.3 : undefined }),
+        image: s.thumbnails.high ? { url: s.thumbnails.high.url, alt: "", width: 16, height: 9, count: 1 } : null,
+        embedUrl: `https://www.youtube-nocookie.com/embed/${id.videoId}`,
+      };
+    });
+    // Keep the best official videos, and leave room for other good videos on the topic.
+    const officials = tidy(items.filter((i) => i.official)).slice(0, MAX_OFFICIAL);
+    if (!items.length && general.status === "rejected") throw general.reason; // say why it is empty
+    return [...officials, ...items.filter((i) => !i.official)];
   } catch (error) {
-    if (error instanceof HttpError && [403, 429].includes(error.status)) {
-      throw new SourceError("YouTube refused the request: today's free limit may be used up.");
+    if (error instanceof HttpError && error.status === 429) throw new SourceError("YouTube's free searches for today are used up. They start again tomorrow.");
+    if (error instanceof HttpError && error.status === 403) {
+      throw new SourceError("YouTube refused the request. Try again later.");
     }
     if (error instanceof HttpError && error.status === 400) throw new SourceError("YouTube didn't accept the API key.");
     throw error;
@@ -115,7 +140,7 @@ async function youtube(keyword: string): Promise<FeedItem[]> {
 async function mastodon(keyword: string): Promise<FeedItem[]> {
   type Post = {
     id: string; url: string; created_at: string; content: string; sensitive: boolean; spoiler_text: string; language: string | null;
-    account: { display_name: string; acct: string; url: string; avatar_static?: string; followers_count: number };
+    account: { display_name: string; acct: string; url: string; avatar_static?: string; followers_count: number; note: string };
     favourites_count: number; reblogs_count: number;
     card: { title: string } | null;
     media_attachments: { type: string; preview_url: string | null; description: string | null; meta?: { small?: { width: number; height: number } } }[];
@@ -127,7 +152,10 @@ async function mastodon(keyword: string): Promise<FeedItem[]> {
   const englishOnly = isEnglish(keyword);
   const readable = (p: Post) => !englishOnly || !p.language || p.language.startsWith("en");
   const shown = posts.filter((p) => !p.sensitive && !p.spoiler_text && readable(p) && p.account.followers_count >= 1_000);
-  return shown.map((p): FeedItem => {
+  const bio = (p: Post) => `${p.account.display_name} ${htmlToText(p.account.note)}`;
+  // People who write about this topic, or a post that links to a story about it.
+  const chosen = trustedFirst(shown, (p) => isAbout(bio(p), keyword) || mentions(p.card?.title ?? "", keyword), (p) => p.account.followers_count >= 5_000, 3);
+  return chosen.map((p): FeedItem => {
     const pictures = p.media_attachments.filter((m) => m.preview_url);
     const first = pictures[0];
     const size = first?.meta?.small;
@@ -145,7 +173,10 @@ async function mastodon(keyword: string): Promise<FeedItem[]> {
       url: p.url,
       publishedAt: p.created_at,
       followers: p.account.followers_count,
-      score: score({ followers: p.account.followers_count, reactions: p.favourites_count + p.reblogs_count, publishedAt: p.created_at }),
+      score: score({
+        followers: p.account.followers_count, reactions: p.favourites_count + p.reblogs_count, publishedAt: p.created_at, fade: isCricket(keyword) ? 0.3 : undefined,
+        relevance: relevance({ headline: p.card?.title, text: htmlToText(p.content), bio: bio(p), rich: first !== undefined || p.card !== null }, keyword),
+      }),
       image: first ? { url: first.preview_url!, alt: first.description ?? "", width: size?.width ?? 4, height: size?.height ?? 3, count: pictures.length } : null,
       embedUrl: null,
     };
@@ -180,7 +211,7 @@ export function share(lists: FeedItem[][]): FeedItem[] {
 
 // To add a platform, write one function above and add one line here.
 const SOURCES: { id: SourceId; name: string; ttl: number; load: (keyword: string) => Promise<FeedItem[]> }[] = [
-  { id: "youtube", name: "YouTube", ttl: 30 * MINUTE, load: youtube }, // longest, because its free limit is smallest
+  { id: "youtube", name: "YouTube", ttl: 60 * MINUTE, load: youtube }, // longest, because its free limit is smallest
   { id: "bluesky", name: "Bluesky", ttl: 3 * MINUTE, load: bluesky },
   { id: "mastodon", name: "Mastodon", ttl: 2 * MINUTE, load: mastodon },
   { id: "instagram", name: "Instagram", ttl: 15 * MINUTE, load: (k) => sharedPosts("instagram", k) },

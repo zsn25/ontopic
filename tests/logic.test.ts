@@ -7,7 +7,8 @@ import { type BlueskyPost, fromBluesky } from "../lib/bluesky.ts";
 import { colouredPosts, isTidyTitle, leadWithPicture, topStories, twoColumns } from "../lib/layout.ts";
 import { about, dates, isCricket, isCricketTalk, pick, readLeague, readTours } from "../lib/cricket.ts";
 import { isKnown } from "../lib/known.ts";
-import { score, seconds, trustedFirst } from "../lib/trust.ts";
+import { guideFor } from "../lib/guide.ts";
+import { isAbout, relevance, score, seconds, trustedFirst } from "../lib/trust.ts";
 import { popularWords } from "../lib/popular.ts";
 import { dropCopies } from "../lib/similar.ts";
 import { instagramCaption, instagramTime, xText } from "../lib/shared.ts";
@@ -150,9 +151,15 @@ test("top stories need a picture and a clear title, and two columns keep every p
 test("big accounts and watched posts come first, and tiny accounts are left out", () => {
   const now = Date.parse("2026-12-30T12:00:00Z");
   const at = "2026-12-30T00:00:00Z";
-  const official = score({ followers: 10_600_000, reactions: 1_600_000, publishedAt: at }, now);
-  assert.ok(official > score({ followers: 15_000, reactions: 800, publishedAt: at }, now));
-  assert.ok(official > score({ followers: 10_600_000, reactions: 1_600_000, publishedAt: "2026-12-25T00:00:00Z" }, now));
+  const official = score({ followers: 10_600_000, reactions: 1_600_000, publishedAt: at, relevance: 2 }, now);
+  assert.ok(official > score({ followers: 15_000, reactions: 800, publishedAt: at, relevance: 2 }, now));
+  assert.ok(official > score({ followers: 10_600_000, reactions: 1_600_000, publishedAt: "2026-12-25T00:00:00Z", relevance: 2 }, now));
+  // Relevance beats newness: a two-week-old post about the topic comes before today's post that only mentions it.
+  const same = { followers: 1_000_000, reactions: 10_000 };
+  assert.ok(score({ ...same, relevance: 3, publishedAt: "2026-12-16T00:00:00Z" }, now) > score({ ...same, relevance: 1, publishedAt: at }, now));
+  assert.ok(relevance({ headline: "AI news today", rich: true }, "AI") > relevance({ text: "I said something about AI" }, "AI"));
+  assert.ok(isAbout("Jazz musician", "music") && isAbout("I build robots", "robotics") && isAbout("AI reporter", "AI"));
+  assert.ok(!isAbout("Artist. No AI.", "AI") && !isAbout("I said it again", "AI"));
   // Enough trusted posts: nothing else gets in. Too few: the next best fill up, never the worst.
   const big = (n: number) => n >= 100;
   const fair = (n: number) => n >= 10;
@@ -161,6 +168,38 @@ test("big accounts and watched posts come first, and tiny accounts are left out"
   assert.equal(seconds("PT1H2M3S"), 3723);
   assert.equal(seconds("P0D"), 0);
   assert.ok(isKnown("@BBCSport") && isKnown("BBC SPORT") && !isKnown("QuizHob"));
+});
+
+test("music starts with official songs, and other topics are a normal search", () => {
+  assert.equal(guideFor("music")?.chart, "10");
+  assert.ok(guideFor("cricket")!.channels!.every((id) => /^UC[\w-]{22}$/.test(id)) && guideFor("film")!.channels!.every((id) => /^UC[\w-]{22}$/.test(id)));
+  assert.ok(guideFor("music")!.isOfficial.test("SZA - Low (Official Video)") && !guideFor("music")!.isOfficial.test("My music room tour"));
+  assert.equal(guideFor("imran hashmi song")?.category, "10");
+  assert.equal(guideFor("climate"), null);
+});
+
+test("a Test match box gives both innings and the best players", () => {
+  const [m] = readLeague(`{{Two-innings cricket match
+| date = [[Boxing Day Test|26–30 December]] 2026
+| team1 = {{cr-rt|AUS}}
+| team2 = {{cr|NZ}}
+| score-team1-inns1 = 228 (75.4 overs)
+| runs-team1-inns1 = [[Pat Cummins]] 58 (125)
+| wickets-team1-inns1 = [[Rachin Ravindra]] 4/14 (9.4 overs)
+| score-team2-inns1 = 374 (145.2 overs)
+| runs-team2-inns1 = [[Tom Blundell (cricketer)|Tom Blundell]] 112 (200)
+| wickets-team2-inns1 = [[Cameron Green]] 2/41 (22 overs)
+| score-team1-inns2 = 8/329[[Declaration and forfeiture|d]] (122.2 overs)
+| runs-team1-inns2 = [[Steve Smith (cricketer)|Steve Smith]] 84 (199)
+| wickets-team1-inns2 = [[Nathan Smith (New Zealand cricketer)|Nathan Smith]] 6/77 (27.2 overs)
+| score-team2-inns2 =
+| result = Match drawn
+| report = [https://www.cricinfo.com/ci/engine/match/1528713.html Scorecard]
+| venue = [[Melbourne Cricket Ground]], [[Melbourne]]
+}}`, "Page", "tour");
+  assert.deepEqual([m.from, m.to, m.result], ["2026-12-26", "2026-12-30", "Match drawn"]);
+  assert.deepEqual(m.sides[0], { name: "Australia", score: "228 & 8/329d", bat: "Steve Smith 84 (199)", bowl: "Cameron Green 2/41" });
+  assert.deepEqual(m.sides[1], { name: "New Zealand", score: "374 (145.2 overs)", bat: "Tom Blundell 112 (200)", bowl: "Nathan Smith 6/77" });
 });
 
 test("cricket matches are read from Wikipedia, and today's internationals come first", () => {
@@ -199,7 +238,7 @@ test("cricket matches are read from Wikipedia, and today's internationals come f
 | report = [https://www.cricinfo.com/ci/engine/match/4.html Scorecard]
 | venue = [[Perth Stadium]], [[Perth]]
 }}`, "Page", "Big Bash League");
-  assert.deepEqual(league[0].sides, [{ name: "Perth Scorchers", score: "4/204 (20 overs)" }, { name: "Thunder", score: undefined }]);
+  assert.deepEqual(league[0].sides, [{ name: "Perth Scorchers", score: "4/204 (20 overs)", bat: undefined, bowl: undefined }, { name: "Thunder", score: undefined, bat: undefined, bowl: undefined }]);
 
   const all = [...league, ...tours];
   assert.deepEqual(pick(all, "2026-12-30").map((m) => m.id.match(/\d+/)![0]), ["2", "3", "4", "1"]);

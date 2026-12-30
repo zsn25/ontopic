@@ -15,6 +15,7 @@ export type FeedItem = {
   url: string; // the original post
   publishedAt: string | null;
   followers?: number; // of the creator, or of the person who shared the post
+  official?: boolean; // the topic's own channels, such as a music label; shown before everything else
   score?: number; // higher is better; see lib/trust.ts
   image: { url: string; alt: string; width: number; height: number; count: number } | null;
   embedUrl: string | null; // a player or official embed
@@ -25,7 +26,12 @@ export type SourceStatus = { source: SourceId; ok: boolean; count: number; messa
 export type FeedResponse = { keywords: string[]; items: FeedItem[]; sources: SourceStatus[]; summary: boolean };
 export type SummaryPoint = { text: string; sources: string[] }; // sources are post ids
 export type Trend = { title: string; about: string; url: string };
-export type Side = { name: string; score?: string };
+export type Side = {
+  name: string;
+  score?: string; // "179/6 (20 overs)", or "228 & 346" in a Test
+  bat?: string; // best batter, "Marizanne Kapp 71 (39)"
+  bowl?: string; // best bowler, "Chloe Tryon 5/16"
+};
 export type Match = {
   id: string;
   international: boolean;

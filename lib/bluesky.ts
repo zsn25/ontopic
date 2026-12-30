@@ -1,6 +1,7 @@
 import { fetchJson } from "./http.ts";
-import { isEnglish } from "./keywords.ts";
-import { score, trustedFirst } from "./trust.ts";
+import { isCricket } from "./cricket.ts";
+import { isEnglish, mentions } from "./keywords.ts";
+import { isAbout, relevance, score, trustedFirst } from "./trust.ts";
 import type { FeedItem } from "./types.ts";
 
 type BlueskyMedia = {
@@ -59,27 +60,39 @@ export async function searchBluesky(keyword: string, options: Record<string, str
   return posts;
 }
 
-/** How many followers each author has. Bluesky answers for 25 people at a time. */
-export async function followersOf(posts: BlueskyPost[]): Promise<Map<string, number>> {
+export type Profile = { followers: number; bio: string };
+
+/** How many followers each author has, and what they say about themselves. Bluesky answers for 25 people at a time. */
+export async function profilesOf(posts: BlueskyPost[]): Promise<Map<string, Profile>> {
   const ids = [...new Set(posts.map((p) => p.author.did))];
   const groups = Array.from({ length: Math.ceil(ids.length / 25) }, (_, i) => ids.slice(i * 25, i * 25 + 25));
   const found = await Promise.all(groups.map((group) =>
-    fetchJson<{ profiles: { did: string; followersCount?: number }[] }>(`https://api.bsky.app/xrpc/app.bsky.actor.getProfiles?${group.map((id) => `actors=${encodeURIComponent(id)}`).join("&")}`)));
-  return new Map(found.flatMap((f) => f.profiles).map((p) => [p.did, p.followersCount ?? 0]));
+    fetchJson<{ profiles: { did: string; followersCount?: number; displayName?: string; description?: string }[] }>(`https://api.bsky.app/xrpc/app.bsky.actor.getProfiles?${group.map((id) => `actors=${encodeURIComponent(id)}`).join("&")}`)));
+  return new Map(found.flatMap((f) => f.profiles).map((p) => [p.did, { followers: p.followersCount ?? 0, bio: `${p.displayName ?? ""} ${p.description ?? ""}` }]));
 }
 
 /** Bluesky's own blue tick: a real newsroom, club or public person. */
 export const isVerified = ({ author: { verification: v } }: BlueskyPost) => v?.verifiedStatus === "valid" || v?.trustedVerifierStatus === "valid";
 
-/** Popular posts from the last 2 days, from verified or widely followed accounts. */
+/** Popular posts by people who write about this topic, or news from verified accounts. */
 export async function bluesky(keyword: string): Promise<FeedItem[]> {
-  const posts = await searchBluesky(keyword, { sort: "top", limit: "100" }, 2);
-  const followers = await followersOf(posts);
-  const count = (p: BlueskyPost) => followers.get(p.author.did) ?? 0;
-  return trustedFirst(posts, (p) => isVerified(p) && count(p) >= 1_000, (p) => count(p) >= 20_000).flatMap((p) => {
+  const sport = isCricket(keyword);
+  const posts = await searchBluesky(keyword, { sort: "top", limit: "100" }, sport ? 2 : 14);
+  const profiles = await profilesOf(posts);
+  const who = (p: BlueskyPost) => profiles.get(p.author.did) ?? { followers: 0, bio: "" };
+  const headline = (p: BlueskyPost) => p.embed?.external?.title ?? p.embed?.media?.external?.title ?? "";
+  // The word must be in the post itself, and there must be something to read or see.
+  const real = posts.filter((p) => mentions(`${p.record.text} ${headline(p)}`, keyword) && (p.record.text.length >= 60 || headline(p) !== ""));
+  return trustedFirst(
+    real,
+    (p) => (who(p).followers >= 2_000 && isAbout(who(p).bio, keyword)) || (isVerified(p) && who(p).followers >= 1_000 && (sport || mentions(headline(p), keyword))),
+    (p) => isVerified(p) && who(p).followers >= 20_000,
+    3,
+  ).flatMap((p) => {
     const item = fromBluesky(p);
     if (!item) return [];
-    const reactions = (p.likeCount ?? 0) + (p.repostCount ?? 0);
-    return { ...item, followers: count(p), score: score({ followers: count(p), reactions, publishedAt: item.publishedAt }) };
+    const { followers, bio } = who(p);
+    const signals = { followers, reactions: (p.likeCount ?? 0) + (p.repostCount ?? 0), publishedAt: item.publishedAt, relevance: relevance({ headline: headline(p), text: item.text, bio, rich: item.image !== null || headline(p) !== "" }, keyword) };
+    return { ...item, followers, score: score({ ...signals, fade: sport ? 0.3 : undefined }) };
   });
 }

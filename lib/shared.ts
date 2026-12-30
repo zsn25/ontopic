@@ -1,9 +1,9 @@
 import { cached, fetchJson } from "./http.ts";
-import { type BlueskyPost, blueskyAuthor, followersOf, isShowable, isVerified, searchBluesky } from "./bluesky.ts";
+import { type BlueskyPost, blueskyAuthor, isShowable, isVerified, profilesOf, searchBluesky } from "./bluesky.ts";
 import { oembedUrl, type ParsedLink, parsePostLink } from "./embed.ts";
 import { htmlToText, mentions } from "./keywords.ts";
 import { isKnown } from "./known.ts";
-import { score, trustedFirst } from "./trust.ts";
+import { isAbout, relevance, score } from "./trust.ts";
 import type { FeedItem } from "./types.ts";
 
 // Instagram, X and Facebook don't offer free public search. But people share links to public
@@ -60,15 +60,16 @@ export async function sharedPosts(source: keyof typeof DOMAINS, keyword: string)
     const time = link.publishedAt ?? instagramTime(link.url);
     return !time || Date.now() - Date.parse(time) < 30 * DAY; // people also share very old posts
   });
-  // Made by an account we know, or shared by someone verified; otherwise by someone with a real audience.
-  const followers = await followersOf(recent.map(({ post }) => post));
-  const audience = (post: BlueskyPost) => followers.get(post.author.did) ?? 0;
-  const good = trustedFirst(recent, ({ link, post }) => isKnown(creatorOf(link, post)) || (isVerified(post) && audience(post) >= 1_000), ({ post }) => audience(post) >= 3_000);
+  // Made by an account we know, or shared by someone who is verified or writes about this topic.
+  const profiles = await profilesOf(recent.map(({ post }) => post));
+  const audience = (post: BlueskyPost) => profiles.get(post.author.did)?.followers ?? 0;
+  const bio = (post: BlueskyPost) => profiles.get(post.author.did)?.bio ?? "";
+  const good = recent.filter(({ link, post }) => isKnown(creatorOf(link, post)) || (audience(post) >= 1_000 && (isVerified(post) || isAbout(bio(post), keyword))));
   const items = await Promise.all(good.slice(0, CHECK_PER_TOPIC).map(async ({ link, post }) => {
     const item = await toItem(link, post, keyword);
     if (!item) return null;
     const reach = isKnown(item.creator) || isKnown(link.creator) ? 1_000_000 : audience(post); // known accounts are at least this big
-    return { ...item, followers: audience(post), score: score({ followers: reach, reactions: post.likeCount ?? 0, publishedAt: item.publishedAt ?? post.record.createdAt }) };
+    return { ...item, followers: audience(post), score: score({ followers: reach, reactions: post.likeCount ?? 0, publishedAt: item.publishedAt ?? post.record.createdAt, relevance: relevance({ text: item.text, bio: `${item.creator} ${bio(post)}`, rich: item.image !== null }, keyword) }) };
   }));
   return items.filter((i) => i !== null);
 }
@@ -87,7 +88,7 @@ async function toItem(link: ParsedLink, post: BlueskyPost, keyword: string): Pro
 
   const said = comment(post);
   const text = caption?.text ?? x?.text ?? "";
-  if (!mentions(`${text} ${said}`, keyword)) return null;
+  if (!mentions(text || said, keyword)) return null; // the post itself must be on topic; Facebook gives us no text, so use the sharer's
   const thumb = caption ? card?.thumb : undefined;
   return {
     id: link.id,

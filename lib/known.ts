@@ -11,6 +11,8 @@ const KNOWN = new Set(`
   wsj wallstreetjournal thewallstreetjournal ft financialtimes theeconomist bloomberg business forbes cnbc npr abcnews abc cbsnews nbcnews skynews dwnews france24en time
   ndtv thehindu the_hindu indianexpress theindianexpress htttweets hindustantimes timesofindia toi ani pti_news mint livemint
   nasa esa who un unitednations unfccc unep natgeo nationalgeographic nature newscientist sciam scientificamerican mitengineering mit techreview
+  billboard rollingstone pitchfork spotify applemusic nme mtv vevo tseries tseriesofficial saregama sonymusicindia zeemusiccompany universalmusicindia bbcradio1 grammys recordingacademy
+  variety thehollywoodreporter hollywoodreporter imdb netflix a24 marvelstudios ign gamespot playstation xbox nintendo steam rockstargames eurogamer
   techcrunch wired verge theverge arstechnica openai anthropicai googledeepmind googleai googleresearch microsoft nvidia huggingface bostondynamics ycombinator
 `.split(/\s+/).filter(Boolean).map(plain));
 

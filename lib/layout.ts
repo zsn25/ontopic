@@ -33,11 +33,12 @@ export function colouredPosts(items: FeedItem[]): Set<string> {
   return chosen;
 }
 
-/** Up to seven posts with a good picture and a clear title, for the 3D deck. Ones that name a topic come first. */
+/** Up to seven posts with a good picture and a clear title, for the 3D deck. Official ones and ones that name a topic come first. */
 export function topStories(items: FeedItem[], keywords: string[] = []): FeedItem[] {
   const good = items.filter((i) => i.image && i.image.width / i.image.height >= 0.75 && isTidyTitle(i.title || i.text));
   const named = (i: FeedItem) => segments((i.title || i.text).slice(0, 90), keywords.map((keyword) => ({ keyword, color: 0 }))).some((s) => s.color !== null);
-  const stories = [...good.filter(named), ...good.filter((i) => !named(i))].slice(0, 7);
+  const first = (i: FeedItem) => i.official || named(i);
+  const stories = [...good.filter(first), ...good.filter((i) => !first(i))].slice(0, 7);
   // Start with a wide picture, because the front card is wide.
   const wide = stories.findIndex((i) => i.image!.width > i.image!.height);
   if (wide > 0) stories.unshift(...stories.splice(wide, 1));

@@ -60,7 +60,7 @@ export function dates(text: string, yearOf: (month: number) => number): { from: 
 export function plain(wiki: string): string {
   return wiki
     .replace(/<!--[\s\S]*?-->|<ref[\s\S]*?(?:<\/ref>|\/>)|<[^>]*>/g, "")
-    .replace(/\{\{\s*cr\w*\s*\|\s*([A-Z]+)[^}]*\}\}/g, (_, code: string) => COUNTRIES[code] ?? code)
+    .replace(/\{\{\s*cr\w*(?:-rt)?\s*\|\s*([A-Z]+)[^}]*\}\}/g, (_, code: string) => COUNTRIES[code] ?? code)
     .replace(/\{\{\s*cr-\w+\s*\|\s*(\w+)[^}]*\}\}/g, (_, code: string) => CLUBS[code.toUpperCase()] ?? "")
     .replace(/\{\{[^{}]*\}\}/g, "")
     .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1")
@@ -107,14 +107,38 @@ export function readTours(wiki: string, page: string, yearOf: (month: number) =>
   return found;
 }
 
-/** Leagues use one box per match, with a line for each fact. */
+const runsOf = (best?: string) => Number(best?.match(/(\d+)\*?\s*\(/)?.[1] ?? -1);
+const wicketsOf = (best?: string) => Number(best?.match(/(\d+)\/\d+/)?.[1] ?? 0) * 1000 - Number(best?.match(/\d+\/(\d+)/)?.[1] ?? 0);
+const first = (list: string) => plain(list.split(/<br\s*\/?>/i)[0]); // sometimes two players share the honour
+const best = (all: string[], value: (s: string) => number) => all.filter(Boolean).sort((a, b) => value(b) - value(a))[0];
+
+/** A small scorecard from a match box: both teams' scores, best batter and best bowler. */
+function readSides(field: (name: string) => string): [Side, Side] {
+  const innings = (n: number) => [
+    { score: plain(field(`score${n}`)), bat: first(field(`runs${n}`)), against: first(field(`wickets${n}`)) },
+    ...[1, 2].map((i) => ({ score: plain(field(`score-team${n}-inns${i}`)), bat: first(field(`runs-team${n}-inns${i}`)), against: first(field(`wickets-team${n}-inns${i}`)) })),
+  ].filter((i) => i.score);
+  const both = [innings(1), innings(2)];
+  return [0, 1].map((n): Side => ({
+    name: plain(field(`team${n + 1}`)),
+    // Two innings are written as "228 & 346"; overs only matter in the short formats.
+    score: both[n].length > 1 ? both[n].map((i) => i.score.replace(/\s*\(.*/, "")).join(" & ") : both[n][0]?.score,
+    bat: best(both[n].map((i) => i.bat), runsOf),
+    bowl: best(both[1 - n].map((i) => i.against), wicketsOf)?.replace(/\s*\([\d.]+ overs?\)/, ""),
+  })) as [Side, Side];
+}
+
+/** ESPNcricinfo's number for a match, which both kinds of page use in their links. */
+const matchNumber = (url: string) => url.match(/\d{6,}(?=\D*$)/)?.[0] ?? url;
+
+/** Leagues and tours use one box per match, with a line for each fact. */
 export function readLeague(wiki: string, page: string, league: string, pageYear = 0): Match[] {
   return wiki.split(/\{\{\s*(?:single|two)-innings cricket match\s*(?=\n|\|)/i).slice(1).flatMap((box): Match[] => {
     const field = (name: string) => box.match(new RegExp(`^\\s*\\|\\s*${name}\\s*=[ \\t]*(.*)$`, "m"))?.[1] ?? "";
-    const year = Number(field("date").match(/\b20\d\d\b/)?.[0] ?? pageYear);
-    const when = year ? dates(field("date"), () => year) : null;
-    const side = (n: 1 | 2): Side => ({ name: plain(field(`team${n}`)), score: plain(field(`score${n}`)) || undefined });
-    const sides: [Side, Side] = [side(1), side(2)];
+    const date = /start date/i.test(field("date")) ? field("date") : plain(field("date"));
+    const year = Number(date.match(/\b20\d\d\b/)?.[0] ?? pageYear);
+    const when = year ? dates(date, (month) => (month >= 10 && /january/i.test(date) ? year - 1 : year)) : null;
+    const sides = readSides(field);
     if (!when || !sides[0].name || !sides[1].name) return [];
     const link = scorecard(field("report"));
     return [{
@@ -124,8 +148,24 @@ export function readLeague(wiki: string, page: string, league: string, pageYear 
   });
 }
 
+/** The text of several Wikipedia pages, in one request. Pages that don't exist are left out. */
+async function readPages(titles: string[]): Promise<{ title: string; wiki: string }[]> {
+  type Result = { query: { pages: { title: string; revisions?: { slots: { main: { content: string } } }[] }[] } };
+  const params = new URLSearchParams({ action: "query", prop: "revisions", rvprop: "content", rvslots: "main", redirects: "1", format: "json", formatversion: "2", titles: titles.join("|") });
+  const { query } = await fetchJson<Result>(`https://en.wikipedia.org/w/api.php?${params}`);
+  return query.pages.flatMap((p) => (p.revisions ? { title: p.title, wiki: p.revisions[0].slots.main.content } : []));
+}
+
+/** Which page tells the whole story of a tour: match link -> page title. */
+function tourPages(wiki: string): Map<string, string> {
+  return new Map(wiki.split(/^===(?!=)/m).flatMap((section) => {
+    const page = section.match(/\{\{\s*main\s*\|\s*([^|}]+)/i)?.[1].trim();
+    return page ? [...section.matchAll(/https?:\/\/(?:www\.)?(?:espn)?cricinfo\.com\/[^\s\]|]+/g)].map((m): [string, string] => [m[0].replace(/^http:/, "https:"), page]) : [];
+  }));
+}
+
 /** Every match we can find around this day. One request for all pages; saved for 10 minutes. */
-async function allMatches(day: string): Promise<Match[]> {
+async function allMatches(day: string): Promise<{ matches: Match[]; tours: Map<string, string> }> {
   const year = Number(day.slice(0, 4));
   const start = Number(day.slice(5, 7)) >= 8 ? year : year - 1; // southern seasons run from about September to March
   const season = `${start}–${String(start + 1).slice(2)}`;
@@ -136,13 +176,28 @@ async function allMatches(day: string): Promise<Match[]> {
   // A league named after next year can start this December, so look at both.
   for (const l of LEAGUES) for (const y of [year, year + 1]) pages.set(l.page(season, y), (w, p) => readLeague(w, p, l.name, y));
 
-  type Result = { query: { pages: { title: string; revisions?: { slots: { main: { content: string } } }[] }[] } };
   const { value } = await cached(`cricket:${season}:${year}`, 10 * 60 * 1000, async () => {
-    const params = new URLSearchParams({ action: "query", prop: "revisions", rvprop: "content", rvslots: "main", format: "json", formatversion: "2", titles: [...pages.keys()].join("|") });
-    const { query } = await fetchJson<Result>(`https://en.wikipedia.org/w/api.php?${params}`);
-    return query.pages.flatMap((p) => (p.revisions ? pages.get(p.title)?.(p.revisions[0].slots.main.content, p.title) ?? [] : []));
+    const found = await readPages([...pages.keys()]);
+    return { matches: found.flatMap((p) => pages.get(p.title)?.(p.wiki, p.title) ?? []), tours: new Map(found.flatMap((p) => [...tourPages(p.wiki)])) };
   });
   return value;
+}
+
+/** The season page has only results. Each tour's own page has the scores, so read those for matches around this day. */
+async function addScores(matches: Match[], tours: Map<string, string>): Promise<Match[]> {
+  const pages = [...new Set(matches.flatMap((m) => tours.get(m.id) ?? []))].slice(0, 20);
+  if (!pages.length) return matches;
+  const boxes = (await cached(`cricket-scores:${pages.join("|")}`, 5 * 60 * 1000, async () => (await readPages(pages)).flatMap((p) => readLeague(p.wiki, p.title, "tour")))).value;
+  const byNumber = new Map(boxes.map((b) => [matchNumber(b.url), b]));
+  return matches.map((m) => {
+    const box = byNumber.get(matchNumber(m.url));
+    if (!box) return m;
+    const sides = m.sides.map((side) => {
+      const same = box.sides.find((s) => s.name === side.name.replace(/ Women$/, ""));
+      return same ? { ...same, name: side.name } : side;
+    }) as [Side, Side];
+    return { ...m, sides, result: m.result ?? box.result };
+  });
 }
 
 /** Big internationals, then other internationals, then leagues in the order above. */
@@ -154,7 +209,8 @@ function rank(m: Match): number {
 
 /** Today's matches, then yesterday's results, then tomorrow. */
 export function pick(matches: Match[], day: string, max = 10): Match[] {
-  const sorted = (test: (m: Match) => boolean) => matches.filter(test).sort((a, b) => rank(a) - rank(b) || a.from.localeCompare(b.from));
+  const noScore = (m: Match) => (m.sides.some((s) => s.score) ? 0 : 1);
+  const sorted = (test: (m: Match) => boolean) => matches.filter(test).sort((a, b) => rank(a) - rank(b) || noScore(a) - noScore(b) || a.from.localeCompare(b.from));
   const today = sorted((m) => m.from <= day && m.to >= day);
   const before = sorted((m) => m.to === addDays(day, -1) && m.result !== null);
   const next = sorted((m) => m.from === addDays(day, 1));
@@ -170,4 +226,10 @@ export function about(matches: Match[], keyword: string): Match[] {
   return teams.length ? matches.filter((m) => m.sides.some((s) => teams.includes(s.name))) : matches;
 }
 
-export const cricketMatches = async (keyword: string, day: string) => pick(about(await allMatches(day), keyword), day);
+export async function cricketMatches(keyword: string, day: string): Promise<Match[]> {
+  const { matches, tours } = await allMatches(day);
+  const chosen = pick(about(matches, keyword), day);
+  const scored = await addScores(chosen, tours).catch(() => chosen); // the matches are still useful without scores
+  // Internationals stay first; among equals, matches with a score come first.
+  return pick(scored, day);
+}
