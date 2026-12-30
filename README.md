@@ -106,13 +106,12 @@ The first screen lies on real newspaper pages from the early 1900s. They are dec
 
 - A big account is not always a good one. Followers and views are a simple measure of trust, not proof.
 - There are no live scores. Tennis, Formula 1, rugby, golf, UFC, boxing, athletics and others have no score cards, because I found no documented free source. An earlier version read ESPN's scoreboards; I removed them because ESPN does not document that service or give permission to use it. Football, basketball and others show only the newest result of each big league.
-- Volunteers update Wikipedia, so a result can appear some hours after the match. It has no live scores.
 - Topics match words, not meaning, so an off-topic post that contains the word can appear.
 - "Updated" shows when the app last checked. To save free limits, YouTube searches can be up to 6 hours old, and official channels up to 1 hour.
 - YouTube allows 100 searches a day, and each new topic uses one. Every topic on the globe still shows videos when they run out, because reading a channel or chart isn't a search. Topics people type themselves show the other platforms until the next day.
 - One visitor can start 15 new YouTube searches a day; topics already searched in the last 6 hours don't count. The count is kept under a scrambled code for the visitor's address in Vercel's Runtime Cache, for one day. It is a simple limit: that cache can be cleared, it is separate for each region, and several people on one network share the 15. Many visitors together could still use up the 100.
 - The list of rude words can miss new spellings, and it can't read words inside pictures or inside Facebook posts, which arrive without their text.
-- Scores come from Wikipedia, whose editors usually add them after an innings or a match, so they are not live ball by ball.
+- Volunteers update Wikipedia, so a cricket, hockey, kabaddi or badminton result can appear some hours after the match. The other scores come from TheSportsDB.
 - Bluesky's keyless search is not guaranteed; if it refuses, the feed says so and carries on.
 - Instagram, X and Facebook show only posts that someone shared on Bluesky, not everything on those platforms. If Bluesky is down, these three stop too.
 - Facebook doesn't give the creator or time, so the feed shows who shared the post and when.
