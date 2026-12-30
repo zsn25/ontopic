@@ -1,5 +1,7 @@
 import { cached, fetchJson, HttpError } from "./http.ts";
+import { maySearch, SEARCH_KEPT, SEARCHES_PER_VISITOR } from "./allowance.ts";
 import { bluesky } from "./bluesky.ts";
+import { isClean } from "./clean.ts";
 import { cricketMatches, isCricket, isCricketTalk } from "./cricket.ts";
 import { htmlToText, isEnglish, mentions } from "./keywords.ts";
 import { guideFor } from "./guide.ts";
@@ -42,7 +44,7 @@ const isScoreStream = (title: string) => /\blive\b/i.test(title) && /\b(match|sc
 
 const MAX_OFFICIAL = 8;
 
-async function youtube(keyword: string): Promise<FeedItem[]> {
+async function youtube(keyword: string, visitor: string): Promise<FeedItem[]> {
   const key = process.env.YOUTUBE_API_KEY;
   if (!key) throw new SourceError("YouTube isn't connected yet: it needs a free API key.");
   type Snippet = { title: string; description: string; channelTitle: string; channelId: string; publishedAt: string; categoryId?: string; thumbnails: { high?: { url: string } } };
@@ -58,13 +60,15 @@ async function youtube(keyword: string): Promise<FeedItem[]> {
   const HOUR = 3600;
   const ask = <T>(path: string, params: Record<string, string>, keepFor = HOUR) =>
     fetchJson<T>(`https://www.googleapis.com/youtube/v3/${path}?${new URLSearchParams(params)}`, { headers: { "X-Goog-Api-Key": key }, next: { revalidate: keepFor } });
-  const search = async (days: number) =>
-    (await ask<{ items: Found[] }>("search", {
+  const search = async (days: number) => {
+    if (!(await maySearch(visitor, keyword))) throw new SourceError(`You have searched YouTube for ${SEARCHES_PER_VISITOR} new topics today, which is the limit for one visitor. The first page's topics still show videos.`);
+    return (await ask<{ items: Found[] }>("search", {
       part: "snippet", type: "video", safeSearch: "moderate", order: "relevance", maxResults: "50", // 50 results cost the same as 5, so take many and keep the best
       ...(guide?.category ? { videoCategoryId: guide.category }
         : { publishedAfter: `${new Date(Date.now() - days * 24 * 60 * MINUTE).toISOString().slice(0, 10)}T00:00:00Z` }), // a whole day, so the same question is reused
-      q: keyword, ...(isEnglish(keyword) && { relevanceLanguage: "en" }),
-    }, 6 * HOUR)).items;
+      q: keyword.toLowerCase(), ...(isEnglish(keyword) && { relevanceLanguage: "en" }), // "Chess" and "chess" share one saved answer
+    }, SEARCH_KEPT)).items;
+  };
   // A channel's uploads are a playlist with the same id, starting with UU instead of UC.
   const uploads = async (channel: string, days: number): Promise<Found[]> =>
     (await ask<{ items: { snippet: Snippet & { resourceId: { videoId: string } } }[] }>("playlistItems", { part: "snippet", maxResults: "50", playlistId: channel.replace(/^UC/, "UU") })).items
@@ -217,7 +221,7 @@ export function share(lists: FeedItem[][]): FeedItem[] {
 }
 
 // To add a platform, write one function above and add one line here.
-const SOURCES: { id: SourceId; name: string; ttl: number; load: (keyword: string) => Promise<FeedItem[]> }[] = [
+const SOURCES: { id: SourceId; name: string; ttl: number; load: (keyword: string, visitor: string) => Promise<FeedItem[]> }[] = [
   { id: "youtube", name: "YouTube", ttl: 60 * MINUTE, load: youtube }, // longest, because its free limit is smallest
   { id: "bluesky", name: "Bluesky", ttl: 3 * MINUTE, load: bluesky },
   { id: "mastodon", name: "Mastodon", ttl: 2 * MINUTE, load: mastodon },
@@ -236,10 +240,10 @@ async function onCricket(id: SourceId, keyword: string, items: FeedItem[]): Prom
 }
 
 /** One platform, all topics. Each topic is searched and saved separately, so adding a topic reuses the others. */
-async function loadSource({ id, name, ttl, load }: (typeof SOURCES)[number], keywords: string[]): Promise<{ items: FeedItem[]; status: SourceStatus }> {
+async function loadSource({ id, name, ttl, load }: (typeof SOURCES)[number], keywords: string[], visitor: string): Promise<{ items: FeedItem[]; status: SourceStatus }> {
   const results = await Promise.allSettled(
     keywords.map((keyword) =>
-      cached(`feed:${id}:${keyword.toLowerCase()}`, ttl, async () => tidy(await onCricket(id, keyword, await load(keyword))).map((item) => ({ ...item, topic: keyword }))),
+      cached(`feed:${id}:${keyword.toLowerCase()}`, ttl, async () => tidy((await onCricket(id, keyword, await load(keyword, visitor))).filter(isClean)).map((item) => ({ ...item, topic: keyword }))),
     ),
   );
   const loaded = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
@@ -257,7 +261,7 @@ async function loadSource({ id, name, ttl, load }: (typeof SOURCES)[number], key
   return { items, status: { source: id, ok: loaded.length > 0, count: items.length, message } };
 }
 
-export async function buildFeed(keywords: string[]): Promise<FeedResponse> {
-  const results = await Promise.all(SOURCES.map((source) => loadSource(source, keywords)));
+export async function buildFeed(keywords: string[], visitor: string): Promise<FeedResponse> {
+  const results = await Promise.all(SOURCES.map((source) => loadSource(source, keywords, visitor)));
   return { keywords, items: dropCopies(results.flatMap((r) => r.items).sort(byBest)), sources: results.map((r) => r.status), summary: summaryIsOn() };
 }

@@ -62,3 +62,35 @@ export function twoColumns(items: FeedItem[]): [FeedItem[], FeedItem[]] {
   }
   return columns;
 }
+
+// The server sends the best posts first, so "Newest first" sorts them on the page.
+const timeOf = (i: FeedItem) => i.publishedAt ?? i.sharedBy?.at ?? "";
+export const newestFirst = (items: FeedItem[]) => [...items].sort((a, b) => timeOf(b).localeCompare(timeOf(a)));
+
+/** Take one item from each platform and topic in turn, so a busy one doesn't hide the others. */
+function mix(items: FeedItem[]): FeedItem[] {
+  const groups = new Map<string, FeedItem[]>();
+  for (const item of items) {
+    const group = `${item.source}:${item.topic ?? ""}`;
+    groups.set(group, [...(groups.get(group) ?? []), item]);
+  }
+  const longest = Math.max(0, ...[...groups.values()].map((g) => g.length));
+  return Array.from({ length: longest }, (_, i) => [...groups.values()].flatMap((g) => g[i] ?? [])).flat();
+}
+
+const OFFICIAL_FIRST = 6;
+const FRESH = 7 * 24 * 60 * 60 * 1000;
+
+/** Official videos (songs for "music"), then the best posts of the last 7 days, then the best older ones. */
+export function bestFirst(items: FeedItem[], now = Date.now()): FeedItem[] {
+  const official = mix(items.filter((i) => i.official)).slice(0, OFFICIAL_FIRST);
+  const rest = items.filter((i) => !official.includes(i));
+  const recent = (i: FeedItem, weeks = 1) => now - Date.parse(timeOf(i)) < weeks * FRESH;
+  // A platform with nothing new this week still gets up to two posts from the week before near the top, so its videos aren't hidden.
+  const quiet = [...new Set(rest.map((i) => i.source))].filter((s) => !rest.some((i) => i.source === s && recent(i)))
+    .flatMap((s) => newestFirst(rest.filter((i) => i.source === s && recent(i, 2))).slice(0, 2));
+  const isFresh = (i: FeedItem) => recent(i) || quiet.includes(i);
+  const fresh = mix(rest.filter(isFresh));
+  const older = mix(rest.filter((i) => !isFresh(i)));
+  return [...official, ...(official.length ? fresh : leadWithPicture(fresh)), ...older];
+}

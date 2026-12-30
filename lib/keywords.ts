@@ -2,12 +2,16 @@
 
 const FILLER = new Set(["latest", "recent", "new", "newest", "updates", "update", "news", "about", "on", "the", "posts", "videos", "trending"]);
 export const MAX_KEYWORDS = 5;
+const NEW_NAME = /^(york|zealand|delhi|jersey|orleans|mexico|year|years|england|wave|balance)$/i; // "new" belongs to these
+
+/** "latest AI updates" asks for the newest posts, not the best ones. */
+export const wantsNewest = (text: string) => /\b(latest|newest|recent|recently|today|today's|todays|breaking|this week|right now|new (updates?|posts?|videos?|news))\b/i.test(text);
 
 export function parseKeywords(raw: string): string[] {
   const seen = new Map<string, string>();
   for (const part of raw.slice(0, 200).split(/[,\n#]+/)) {
     const words = part.replace(/[^\p{L}\p{M}\p{N}+.\- ]/gu, " ").split(/\s+/).filter(Boolean);
-    const useful = words.filter((w) => !FILLER.has(w.toLowerCase()));
+    const useful = words.filter((w, i) => !FILLER.has(w.toLowerCase()) || (/^new$/i.test(w) && NEW_NAME.test(words[i + 1] ?? "")));
     // If every word was filler ("news"), keep what the person typed.
     const keyword = (useful.length ? useful : words).join(" ");
     if (keyword && !seen.has(keyword.toLowerCase())) seen.set(keyword.toLowerCase(), keyword);

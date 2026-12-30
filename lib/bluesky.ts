@@ -80,7 +80,9 @@ const tagged = (text: string, keyword: string) => text.toLowerCase().includes(`#
 /** Popular posts by people who write about this topic, or news from verified accounts. */
 export async function bluesky(keyword: string): Promise<FeedItem[]> {
   const sport = isCricket(keyword);
-  const posts = await searchBluesky(keyword, { sort: "top", limit: "100" }, sport ? 2 : 14);
+  // The top posts of two weeks are mostly older ones, so ask for the last three days as well.
+  const lists = await Promise.all((sport ? [2] : [3, 14]).map((days) => searchBluesky(keyword, { sort: "top", limit: "100" }, days)));
+  const posts = [...new Map(lists.flat().map((p) => [p.uri, p])).values()];
   const profiles = await profilesOf(posts);
   const who = (p: BlueskyPost) => profiles.get(p.author.did) ?? { followers: 0, bio: "" };
   const headline = (p: BlueskyPost) => p.embed?.external?.title ?? p.embed?.media?.external?.title ?? "";

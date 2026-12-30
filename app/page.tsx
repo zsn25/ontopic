@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MAX_KEYWORDS, parseKeywords } from "../lib/keywords.ts";
-import { colouredPosts, leadWithPicture, topStories, twoColumns } from "../lib/layout.ts";
+import { MAX_KEYWORDS, parseKeywords, wantsNewest } from "../lib/keywords.ts";
+import { bestFirst, colouredPosts, newestFirst, topStories, twoColumns } from "../lib/layout.ts";
 import { popularWords } from "../lib/popular.ts";
 import type { FeedItem, FeedResponse, Kind, SourceId } from "../lib/types.ts";
 import Deck, { DeckLoading } from "./Deck.tsx";
@@ -23,7 +23,6 @@ type Saved = { item: FeedItem; topics: string[] };
 type Loaded = FeedResponse & { at: number };
 
 const LINKS_KEY = "topic-feed-links";
-const OFFICIAL_FIRST = 6;
 const CHECK_EVERY = 3 * 60_000;
 const SOURCES: SourceId[] = ["youtube", "instagram", "x", "facebook", "bluesky", "mastodon", "lemmy"];
 const KINDS: { id: Kind; name: string }[] = [{ id: "video", name: "Videos" }, { id: "image", name: "Images" }, { id: "text", name: "Posts" }];
@@ -46,26 +45,6 @@ function read<T>(key: string, fallback: T): T {
 }
 function write(key: string, value: unknown) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode: keep for this visit */ }
-}
-
-// The server sends the best posts first, so "Newest first" sorts them here.
-const timeOf = (i: FeedItem) => i.publishedAt ?? i.sharedBy?.at ?? "";
-
-/** Take one item from each platform and topic in turn, so a busy one doesn't hide the others. */
-function mix(items: FeedItem[]): FeedItem[] {
-  const groups = new Map<string, FeedItem[]>();
-  for (const item of items) {
-    const group = `${item.source}:${item.topic ?? ""}`;
-    groups.set(group, [...(groups.get(group) ?? []), item]);
-  }
-  const longest = Math.max(0, ...[...groups.values()].map((g) => g.length));
-  return Array.from({ length: longest }, (_, i) => [...groups.values()].flatMap((g) => g[i] ?? [])).flat();
-}
-
-function bestFirst(items: FeedItem[]): FeedItem[] {
-  const official = mix(items.filter((i) => i.official)).slice(0, OFFICIAL_FIRST);
-  const rest = mix(items.filter((i) => !official.includes(i)));
-  return official.length ? [...official, ...rest] : leadWithPicture(rest);
 }
 
 async function getFeed(query: string, signal?: AbortSignal): Promise<Loaded> {
@@ -107,6 +86,7 @@ export default function FeedPage() {
     const asked = new URLSearchParams(window.location.search).get("topic");
     if (asked) {
       setTopics(addTopics([], [asked]));
+      setNewest(wantsNewest(asked));
       window.history.replaceState(null, "", "/"); // so a reload goes to the main page
     }
     setSaved(read(LINKS_KEY, []));
@@ -158,6 +138,7 @@ export default function FeedPage() {
   function add(labels: string[]) {
     const next = addTopics(topics, labels);
     if (next.length === topics.length) return;
+    if (labels.some(wantsNewest)) setNewest(true); // "latest AI updates"
     setFresh(next.at(-1)!.keyword);
     changeTopics(next);
   }
@@ -173,10 +154,9 @@ export default function FeedPage() {
   const matching = found.filter((i) => (!source || i.source === source) && (!kind || i.kind === kind));
   // A post added by link may also have been found by the search; show it once.
   const mine = added.filter((i) => (!source || i.source === source) && (!kind || (i.kind ?? "text") === kind));
-  // Official videos first (songs for "music", highlights for "cricket"), then the platforms take turns.
-  const shown = [...mine, ...(newest ? [...matching].sort((a, b) => timeOf(b).localeCompare(timeOf(a))) : bestFirst(matching)).filter((i) => !added.some((a) => a.id === i.id))];
+  const shown = [...mine, ...(newest ? newestFirst(matching) : bestFirst(matching)).filter((i) => !added.some((a) => a.id === i.id))];
   const coloured = colouredPosts(shown);
-  const stories = useMemo(() => topStories(bestFirst(found), topics.map((t) => t.keyword)), [found, topics]);
+  const stories = useMemo(() => topStories(newest ? newestFirst(found) : bestFirst(found), topics.map((t) => t.keyword)), [found, topics, newest]);
   const popular = useMemo(() => popularWords(found, topics.map((t) => t.keyword)), [found, topics]);
   const newCount = waiting ? waiting.items.filter((i) => !feed?.items.some((f) => f.id === i.id)).length : 0;
   const notes = feed && !busy ? feed.sources.filter((s) => s.message) : [];
@@ -227,12 +207,12 @@ export default function FeedPage() {
                 <span className="torn inline-block -rotate-2 bg-paper px-4 pt-2 pb-3">Spin the globe,</span>{" "}
                 <span className="torn -mt-2 inline-block rotate-1 bg-pen-0 px-4 pt-2 pb-3 sm:ml-8">tap a topic</span>
               </h2>
-              <p className="mt-4 max-w-md rounded-2xl bg-night px-5 py-4 text-lg text-white">OnTopic gathers new posts from YouTube, Instagram, X, Facebook, Bluesky and Mastodon.</p>
+              <p className="mt-4 max-w-md rounded-2xl bg-night px-5 py-4 text-lg text-white">OnTopic gathers new posts from YouTube, Instagram, X, Facebook, Bluesky, Mastodon and Lemmy.</p>
             </div>
             <Globe labels={GLOBE} topics={topics} full={full} onAdd={add} />
           </div>
         </div>
-      ) : stories.length >= 3 && !source && !kind && !newest && (
+      ) : stories.length >= 3 && !source && !kind && (
         <Deck key={query} items={stories} onOpen={openPost} />
       )}
       {!explore && busy && !feed && <DeckLoading />}
@@ -318,7 +298,7 @@ export default function FeedPage() {
                 filter(null, null);
                 toTop();
               }} />
-              <p className="text-sm text-soft">The most relevant posts from trusted accounts come first, not the newest. Videos are from the last 30 days and Bluesky posts from the last 14; for cricket, 7 and 2. Instagram, X and Facebook posts are public ones whose links people shared on Bluesky.</p>
+              <p className="text-sm text-soft">The best posts of the last 7 days come first, then older ones, up to a month or two for quiet channels. Type “latest” or tick “Newest first” to sort by time. Posts with swear words are hidden. Instagram, X and Facebook posts are public ones whose links people shared on Bluesky.</p>
             </aside>
           </div>
         )}

@@ -1,3 +1,4 @@
+import { visitorOf } from "../../../lib/allowance.ts";
 import { parseKeywords } from "../../../lib/keywords.ts";
 import { buildFeed } from "../../../lib/sources.ts";
 import { summaryIsOn, writeSummary } from "../../../lib/summary.ts";
@@ -10,7 +11,7 @@ export async function GET(request: Request) {
   try {
     const key = `summary:${keywords.map((k) => k.toLowerCase()).sort().join("|")}`;
     const { value } = await cached(key, 10 * 60 * 1000, async () => {
-      const { items } = await buildFeed(keywords);
+      const { items } = await buildFeed(keywords, visitorOf(request.headers));
       return writeSummary(items);
     });
     return Response.json({ points: value });

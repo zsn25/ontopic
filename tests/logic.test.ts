@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parsePostLink, xPostTime } from "../lib/embed.ts";
-import { htmlToText, mentions, parseKeywords } from "../lib/keywords.ts";
+import { htmlToText, mentions, parseKeywords, wantsNewest } from "../lib/keywords.ts";
 import { clip, segments, shortLinks } from "../lib/highlight.ts";
 import { type BlueskyPost, fromBluesky } from "../lib/bluesky.ts";
-import { colouredPosts, isTidyTitle, leadWithPicture, topStories, twoColumns } from "../lib/layout.ts";
+import { bestFirst, colouredPosts, isTidyTitle, leadWithPicture, newestFirst, topStories, twoColumns } from "../lib/layout.ts";
 import { readBadminton, readBoxes } from "../lib/boxes.ts";
-import { about, dates, isCricket, isCricketTalk, merge, pick, readEspnCricket, readLeague, readTours } from "../lib/cricket.ts";
-import { raceName, readBoard } from "../lib/espn.ts";
+import { about, dates, isCricket, isCricketTalk, pick, readLeague, readTours } from "../lib/cricket.ts";
 import { flagOf } from "../lib/flags.ts";
-import { order, sportOf } from "../lib/sports.ts";
+import { fromDatabase, order, sportOf } from "../lib/sports.ts";
 import { isKnown } from "../lib/known.ts";
 import { ownBackdrop, pickPhoto } from "../lib/backdrop.ts";
 import { guideFor } from "../lib/guide.ts";
@@ -19,6 +18,8 @@ import { popularWords } from "../lib/popular.ts";
 import { dropCopies } from "../lib/similar.ts";
 import { instagramCaption, instagramTime, xText } from "../lib/shared.ts";
 import { aboutMatch, share, tidy } from "../lib/sources.ts";
+import { maySearch, SEARCHES_PER_VISITOR, visitorOf, youtubeDay } from "../lib/allowance.ts";
+import { isClean, isRude } from "../lib/clean.ts";
 import { parseSummary } from "../lib/summary.ts";
 import type { FeedItem } from "../lib/types.ts";
 
@@ -160,9 +161,10 @@ test("big accounts and watched posts come first, and tiny accounts are left out"
   const official = score({ followers: 10_600_000, reactions: 1_600_000, publishedAt: at, relevance: 2 }, now);
   assert.ok(official > score({ followers: 15_000, reactions: 800, publishedAt: at, relevance: 2 }, now));
   assert.ok(official > score({ followers: 10_600_000, reactions: 1_600_000, publishedAt: "2026-12-25T00:00:00Z", relevance: 2 }, now));
-  // Relevance beats newness: a two-week-old post about the topic comes before today's post that only mentions it.
+  // A post about the topic beats a newer one that only mentions it, but not for long: after three weeks the newer one wins.
   const same = { followers: 1_000_000, reactions: 10_000 };
-  assert.ok(score({ ...same, relevance: 3, publishedAt: "2026-12-16T00:00:00Z" }, now) > score({ ...same, relevance: 1, publishedAt: at }, now));
+  assert.ok(score({ ...same, relevance: 3, publishedAt: "2026-12-24T00:00:00Z" }, now) > score({ ...same, relevance: 1, publishedAt: at }, now));
+  assert.ok(score({ ...same, relevance: 3, publishedAt: "2026-12-05T00:00:00Z" }, now) < score({ ...same, relevance: 1, publishedAt: at }, now));
   assert.ok(relevance({ headline: "AI news today", rich: true }, "AI") > relevance({ text: "I said something about AI" }, "AI"));
   assert.ok(isAbout("Jazz musician", "music") && isAbout("I build robots", "robotics") && isAbout("AI reporter", "AI"));
   assert.ok(!isAbout("Artist. No AI.", "AI") && !isAbout("I said it again", "AI"));
@@ -281,34 +283,14 @@ test("a topic finds its sport", () => {
   assert.deepEqual([flagOf("South Africa Women"), flagOf("GER"), flagOf("England"), flagOf("West Indies"), flagOf("Leeds United")], ["za", "de", "gb-eng", undefined, undefined]);
 });
 
-test("a football result has its score, goals and winner, and a postponed match is left out", () => {
-  const team = (id: string, name: string, score: string, homeAway: string) => ({ homeAway, score, team: { id, displayName: name } });
-  const event = (name: string, state = "post", completed = true, scores = ["0", "2"]) => ({
-    id: name, date: "2026-12-29T19:30Z", name, competitions: [{
-      id: "1", altGameNote: "English Premier League", status: { type: { state, completed, name } }, competitors: [team("2", "Leeds United", scores[1], "away"), team("1", "Hull City", scores[0], "home")],
-      details: [{ scoringPlay: true, team: { id: "2" }, clock: { displayValue: "5'" }, athletesInvolved: [{ shortName: "J. Justin" }] }],
-    }],
-  });
-  const [m, draw, next, ...none] = readBoard({ events: [event("STATUS_FULL_TIME"), event("DRAW", "post", true, ["1", "1"]), event("LATER", "pre", false), event("STATUS_POSTPONED", "post", false)] }, "goals");
-  assert.deepEqual([m.sides[0].name, m.sides[1].score, m.sides[1].won, m.sides[1].facts, m.result, m.international], ["Hull City", "2", true, [["Goals", "J. Justin 5'"]], "Leeds United won 2–0", false]);
-  assert.equal(draw.result, "Draw");
-  assert.ok(next.state === "next" && next.sides.every((s) => s.score === undefined)); // "0" before the start is not a score
-  assert.equal(none.length, 0);
-  assert.equal(raceName("Etihad Airways Abu Dhabi Grand Prix"), "Abu Dhabi Grand Prix");
-});
-
-test("live cricket scores from ESPN are added to the match we already have", () => {
-  const url = "https://www.espncricinfo.com/ci/engine/match/1548870.html";
-  const known = [{ id: url, international: true, competition: "3rd T20I", sides: [{ name: "South Africa Women" }, { name: "India Women" }], ground: "", from: "2026-12-30", to: "2026-12-30", result: null, url }];
-  const espn = (id: string, state: string, score: string) => ({
-    id, date: "2026-12-30T16:00:00Z", link: `https://www.espn.in/cricket/series/24559/game/${id}/a-vs-b-26th-match`, class: { internationalClassId: "10" },
-    fullStatus: { longSummary: "IND-W won by 5 runs (with 2 balls remaining)", type: { state } }, competitors: [{ displayName: "South Africa Women", score: "" }, { displayName: "India Women", score, winner: state === "post" }],
-  });
-  const all = merge(known, readEspnCricket({ sports: [{ leagues: [{ name: "Tour", events: [espn("1548870", "in", "92/4 (14.6/20 ov)"), espn("1548999", "post", "120/5 (20 ov)")] }] }] }));
-  assert.equal(all.length, 2);
-  assert.deepEqual([all[0].state, all[0].sides[1].score, all[0].sides[1].detail, all[0].result], ["live", "92/4", "14.6 overs", null]);
-  assert.equal(all[1].result, "India Women won by 5 runs");
-  assert.deepEqual(order([{ ...all[1], state: "next", id: "n" }, all[1], all[0]], "2026-12-30").map((m) => m.state), ["live", "done", "next"]);
+test("a result from TheSportsDB has its score and winner, and an unfinished match is left out", () => {
+  const event = { idEvent: "1", strLeague: "NBA", strHomeTeam: "Lakers", strAwayTeam: "Rockets", intHomeScore: "131", intAwayScore: "113", strTimestamp: "2026-12-30T03:30:00", dateEvent: "2026-12-30", strStatus: "FT" };
+  const m = fromDatabase(event)!;
+  assert.deepEqual([m.result, m.sides[0].won, m.source, m.url], ["Lakers won 131–113", true, "TheSportsDB", "https://www.thesportsdb.com/event/1"]);
+  assert.equal(fromDatabase({ ...event, intHomeScore: "113" })?.result, "Draw");
+  assert.equal(fromDatabase({ ...event, strStatus: "NS", intHomeScore: null }), null);
+  assert.equal(fromDatabase({ ...event, strStatus: "2H" }), null);
+  assert.deepEqual(order([m, { ...m, id: "new", start: "2026-12-31T00:00:00Z" }]).map((x) => x.id), ["new", "sportsdb:1"]);
 });
 
 test("hockey, kabaddi and badminton results are read from Wikipedia", () => {
@@ -340,4 +322,35 @@ test("looser rules are used only while a topic has too few posts", () => {
   assert.deepEqual(trustedFirst(all, (n) => n <= 5, () => true, 5, () => true), [1, 2, 3, 4, 5]);
   assert.deepEqual(trustedFirst(all, (n) => n <= 2, (n) => n <= 4, 5), [1, 2, 3, 4]);
   assert.deepEqual(trustedFirst(all, (n) => n <= 2, (n) => n <= 4, 5, (n) => n <= 6), [1, 2, 3, 4, 5, 6]);
+});
+
+test("posts of the last 7 days come before older ones, and \"latest\" asks for the newest", () => {
+  const now = Date.parse("2026-12-31T00:00:00Z");
+  const post = (id: string, source: FeedItem["source"], day: string) => ({ id, source, kind: "text", title: "", text: "", publishedAt: `2026-12-${day}T00:00:00Z`, image: null }) as unknown as FeedItem;
+  const all = [post("oldA", "youtube", "10"), post("a", "youtube", "25"), post("b", "bluesky", "28"), post("oldB", "lemmy", "20"), post("oldC", "mastodon", "02"), post("c", "bluesky", "30")];
+  assert.deepEqual(bestFirst(all, now).map((i) => i.id), ["a", "b", "oldB", "c", "oldA", "oldC"]); // Lemmy has nothing new, so its newest one is kept near the top
+  assert.deepEqual(newestFirst(all).map((i) => i.id), ["c", "b", "a", "oldB", "oldA", "oldC"]);
+  assert.ok(["latest AI updates", "AI today", "Newest robots", "new videos about chess"].every(wantsNewest));
+  assert.ok(!["AI", "New York", "new zealand cricket", "newspapers"].some(wantsNewest));
+  assert.deepEqual(parseKeywords("New York, new AI videos"), ["New York", "AI"]);
+});
+
+test("swear words are found on every platform, and harmless words are left alone", () => {
+  for (const bad of ["Fuck AI", "this is fucking great", "f*ck this", "f**k", "unfuckingbelievable", "bullshit", "Sh*t happens", "what an asshole", "NSFW art", "तू चूतिया है"]) assert.ok(isRude(bad), bad);
+  for (const fine of ["Fukushima and Fukuoka", "Scunthorpe United", "shiitake mushrooms", "a mishit to cover", "Dick Van Dyke", "blue tits", "class assessment", "F.K. Partizan", "cocktail bar", "flame retardant"]) assert.ok(!isRude(fine), fine);
+  const post = { title: "", text: "Good news", creator: "Ann", image: null } as unknown as FeedItem;
+  assert.ok(isClean(post));
+  assert.ok(!isClean({ ...post, linkTitle: "The shit show" }) && !isClean({ ...post, sharedBy: { name: "Bo", url: "", text: "wtf", at: "" } }));
+});
+
+test("one visitor can start only a few new YouTube searches a day, and repeated topics are free", async () => {
+  const from = (ip: string) => visitorOf(new Headers({ "x-forwarded-for": `${ip}, 10.0.0.1` }));
+  assert.ok(from("1.2.3.4") !== from("1.2.3.5") && !from("1.2.3.4").includes("1.2.3.4"));
+  assert.equal(from("2001:db8:1:2:3::1"), from("2001:db8:1:2:9::7")); // one home
+  assert.equal(youtubeDay(new Date("2026-12-31T07:59:00Z")), "2026-12-30"); // still yesterday in California
+  const asked = await Promise.all(Array.from({ length: SEARCHES_PER_VISITOR + 5 }, (_, i) => maySearch(from("1.2.3.4"), `topic ${i}`)));
+  assert.equal(asked.filter(Boolean).length, SEARCHES_PER_VISITOR); // even when asked at the same moment
+  assert.ok(await maySearch(from("1.2.3.4"), "Topic 0"));
+  assert.ok(!(await maySearch(from("1.2.3.4"), "something else")));
+  assert.ok(await maySearch(from("1.2.3.5"), "something else"));
 });

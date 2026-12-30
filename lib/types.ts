@@ -32,8 +32,6 @@ export type Side = {
   detail?: string; // small, under the score: "4 on penalties"
   won?: boolean; // undefined for a draw, or when nobody has won yet
   flag?: string; // for a player: "in", "gb-eng"
-  short?: string; // a club's letters, "LEE"
-  color?: string; // a club's own colour, "#ffcd00"
   facts?: [string, string][]; // "Goals": "Kane 12', 45'"
   bat?: string; // best batter, "Marizanne Kapp 71 (39)"
   bowl?: string; // best bowler, "Chloe Tryon 5/16"
@@ -48,8 +46,7 @@ export type Match = {
   to: string;
   result: string | null; // null until someone has written it down
   url: string; // the scorecard
-  state?: "live" | "done" | "next"; // when the source tells us
+  state?: "done"; // when the source says it is over
   start?: string; // the exact time, when we know it
-  clock?: string; // how far a live match is: "67'"
-  source?: "ESPN" | "Wikipedia" | "TheSportsDB";
+  source?: "Wikipedia" | "TheSportsDB";
 };

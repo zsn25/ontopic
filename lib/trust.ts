@@ -8,7 +8,7 @@ export type Signals = {
   reactions: number; // views or likes
   publishedAt: string | null;
   relevance: number; // see below; the strongest signal
-  fade?: number; // points lost per day. Small, because a better post beats a newer one; larger for sport
+  fade?: number; // points lost per day; more for sport, where yesterday is already old
 };
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -17,7 +17,7 @@ const DAY = 24 * 60 * 60 * 1000;
  * Relevance counts most, then the size of the account and how many people watched or liked the post.
  * log10 means 10 million followers beat 1 million by half a point, not by nine million.
  */
-export function score({ followers, reactions, publishedAt, relevance, fade = 0.04 }: Signals, now = Date.now()): number {
+export function score({ followers, reactions, publishedAt, relevance, fade = 0.15 }: Signals, now = Date.now()): number {
   const days = publishedAt ? Math.min(60, Math.max(0, now - Date.parse(publishedAt)) / DAY) : 7; // a classic song isn't punished for its age
   return relevance * 1.5 + 0.5 * Math.log10(followers + 1) + 0.5 * Math.log10(reactions + 1) - fade * days;
 }
