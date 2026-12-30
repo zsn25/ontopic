@@ -40,7 +40,7 @@ Thousands of posts a day use a word like "cricket", so the word alone is not eno
 
 1. **Only established accounts.** YouTube channels with 500,000+ subscribers; verified Bluesky accounts; Mastodon accounts with 1,000+ followers; for Instagram, X and Facebook, known official and news accounts, or a verified sharer. If a topic has fewer than five of these, the next best are allowed, but never the smallest.
 2. **Relevance before newness.** A post scores most when its title is about the topic, its creator writes about the topic, and it has a story or picture. Then come followers, views and likes. Age only takes off a little (`lib/trust.ts`), and "Newest first" is there for people who want the latest.
-3. **Official first.** "music" starts with YouTube's own charts for India and the US, "film" and "gaming" with trailers from the studios' channels, and "cricket" with highlights from the ICC, broadcasters and leagues (`lib/guide.ts`). Related videos and posts follow. A search for a song or singer looks at songs of any age.
+3. **Official first.** "music" starts with YouTube's own charts for India and the US, "film" and "gaming" with trailers from the studios' channels, and "cricket" with highlights from the ICC, broadcasters and leagues (`lib/guide.ts`). The other topics on the globe, such as "space" or "marketing", read well-known channels on that subject, such as NASA or HubSpot, chosen by hand. Related videos and posts follow. A search for a song or singer looks at songs of any age.
 4. **Cricket starts with scorecards.** Internationals, then leagues such as the IPL and Big Bash, then yesterday's results and tomorrow. Each card shows both scores, the best batter and the best bowler, read from Wikipedia. Videos under a minute and "live score" streams are left out.
 
 ## Where the data comes from
@@ -105,7 +105,7 @@ The first screen lies on real newspaper pages from the early 1900s. They are dec
 - Volunteers update Wikipedia, so a result can appear some hours after the match. It has no live scores.
 - Topics match words, not meaning, so an off-topic post that contains the word can appear.
 - "Updated" shows when the app last checked. To save free limits, YouTube searches can be up to 6 hours old, and official channels up to 1 hour.
-- YouTube allows 100 searches a day, and each new topic uses one. When they run out, "music", "film", "gaming" and "cricket" still show official videos, because reading a channel or chart isn't a search. Other topics show the other platforms until the next day.
+- YouTube allows 100 searches a day, and each new topic uses one. Every topic on the globe still shows videos when they run out, because reading a channel or chart isn't a search. Topics people type themselves show the other platforms until the next day.
 - Scores come from Wikipedia, whose editors usually add them after an innings or a match, so they are not live ball by ball.
 - Bluesky's keyless search is not guaranteed; if it refuses, the feed says so and carries on.
 - Instagram, X and Facebook show only posts that someone shared on Bluesky, not everything on those platforms. If Bluesky is down, these three stop too.

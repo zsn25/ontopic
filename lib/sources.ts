@@ -34,6 +34,8 @@ export function aboutMatch(text: string, matches: Match[]): boolean {
 }
 
 const mostlyLatin = (text: string) => (text.match(/\p{Script=Latin}/gu)?.length ?? 0) >= (text.match(/\p{L}/gu)?.length ?? 0) * 0.7;
+/** Even good channels sometimes advertise their own shop. */
+const isShop = (title: string) => /\b(t-?shirts?|merch)\b/i.test(title);
 /** Streams named "LIVE: IND vs SA match score" are usually a scoreboard and someone talking. */
 const isScoreStream = (title: string) => /\blive\b/i.test(title) && /\b(match|score|vs?)\b/i.test(title);
 
@@ -74,8 +76,11 @@ async function youtube(keyword: string): Promise<FeedItem[]> {
   try {
     // Official videos don't need a search, so they are still here when today's searches are used up.
     const lists = guide?.chart ? ["IN", "US"].map((region) => chart(guide.chart!, region)) : (guide?.channels ?? []).map((channel) => uploads(channel, guide!.days));
-    const [general, ...official] = await Promise.allSettled([search(sport ? 7 : 30), ...lists]);
-    const extra = official.flatMap((list) => (list.status === "fulfilled" ? list.value : []));
+    const official = guide?.everything ? await Promise.allSettled(lists) : [];
+    // Enough channels answered: keep today's searches for the topics people type themselves.
+    const noSearch = official.filter((list) => list.status === "fulfilled" && list.value.length).length >= 4;
+    const [[general], others] = await Promise.all([Promise.allSettled([noSearch ? [] : search(sport ? 7 : 30)]), guide?.everything ? official : Promise.allSettled(lists)]);
+    const extra = others.flatMap((list) => (list.status === "fulfilled" ? list.value : []));
     if (general.status === "rejected" && !extra.length) throw general.reason;
     const fromGuide = new Set(extra.map((i) => i.id.videoId));
     const data = [...new Map([...extra, ...(general.status === "fulfilled" ? general.value : [])].map((i) => [i.id.videoId, i])).values()];
@@ -92,13 +97,14 @@ async function youtube(keyword: string): Promise<FeedItem[]> {
     const maker = (i: Found) => makers.get(i.snippet.channelId) ?? { subscribers: 0, bio: "" };
 
     // Under a minute is mostly clips copied for views; 0 is a stream that is still running, often only a fake scoreboard.
-    const watchable = data.filter((i) => (facts.get(i.id.videoId)?.length ?? 0) >= 60 && !isScoreStream(i.snippet.title) && (!isEnglish(keyword) || mostlyLatin(i.snippet.title)));
-    const isOfficial = (i: Found) => guide !== null && (fromGuide.has(i.id.videoId) || guide.category !== undefined) && maker(i).subscribers >= 500_000
+    const watchable = data.filter((i) => (facts.get(i.id.videoId)?.length ?? 0) >= 60 && !isScoreStream(i.snippet.title) && !isShop(i.snippet.title) && (!isEnglish(keyword) || mostlyLatin(i.snippet.title)));
+    const isOfficial = (i: Found) => guide?.isOfficial !== undefined && (fromGuide.has(i.id.videoId) || guide.category !== undefined) && maker(i).subscribers >= 500_000
       && guide.isOfficial.test(i.snippet.title) && (!sport || aboutMatch(i.snippet.title, matches));
-    const onTopic = watchable.filter((i) => isOfficial(i) || mentions(i.snippet.title, keyword) || aboutMatch(i.snippet.title, matches) || isAbout(sport ? i.snippet.channelTitle : maker(i).bio, keyword)); // sports channels show many sports
+    const byExpert = (i: Found) => guide?.everything === true && fromGuide.has(i.id.videoId);
+    const onTopic = watchable.filter((i) => isOfficial(i) || byExpert(i) || mentions(i.snippet.title, keyword) || aboutMatch(i.snippet.title, matches) || isAbout(sport ? i.snippet.channelTitle : maker(i).bio, keyword)); // sports channels show many sports
     const good = trustedFirst(
       onTopic.length >= 5 ? onTopic : watchable.filter((i) => onTopic.includes(i) || !fromGuide.has(i.id.videoId)), // YouTube matches loosely
-      (i) => maker(i).subscribers >= 500_000 || (maker(i).subscribers >= 100_000 && isAbout(maker(i).bio, keyword)),
+      (i) => byExpert(i) || maker(i).subscribers >= 500_000 || (maker(i).subscribers >= 100_000 && isAbout(maker(i).bio, keyword)),
       (i) => maker(i).subscribers >= 50_000 && views(i) >= 5_000,
     );
 

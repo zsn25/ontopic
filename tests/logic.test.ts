@@ -178,9 +178,16 @@ test("big accounts and watched posts come first, and tiny accounts are left out"
 test("music starts with official songs, and other topics are a normal search", () => {
   assert.equal(guideFor("music")?.chart, "10");
   assert.ok(guideFor("cricket")!.channels!.every((id) => /^UC[\w-]{22}$/.test(id)) && guideFor("film")!.channels!.every((id) => /^UC[\w-]{22}$/.test(id)));
-  assert.ok(guideFor("music")!.isOfficial.test("SZA - Low (Official Video)") && !guideFor("music")!.isOfficial.test("My music room tour"));
+  assert.ok(guideFor("music")!.isOfficial!.test("SZA - Low (Official Video)") && !guideFor("music")!.isOfficial!.test("My music room tour"));
   assert.equal(guideFor("imran hashmi song")?.category, "10");
-  assert.equal(guideFor("climate"), null);
+  assert.equal(guideFor("pottery"), null);
+  // Every other topic on the globe reads well-known channels, so it is full even when the daily searches are used up.
+  for (const topic of ["AI", "robotics", "cybersecurity", "electric cars", "football", "tennis", "Formula 1", "space", "climate", "health", "startups", "investing", "marketing", "books"]) {
+    const guide = guideFor(topic);
+    assert.ok(guide?.everything && guide.channels!.length >= 4 && guide.channels!.every((id) => /^UC[\w-]{22}$/.test(id)), topic);
+    assert.equal(new Set(guide.channels).size, guide.channels!.length, topic);
+  }
+  assert.equal(guideFor("football boots"), null); // a narrower topic is a normal search
 });
 
 test("the background shows the topic", () => {
