@@ -5,7 +5,11 @@ import { htmlToText, mentions, parseKeywords } from "../lib/keywords.ts";
 import { clip, segments, shortLinks } from "../lib/highlight.ts";
 import { type BlueskyPost, fromBluesky } from "../lib/bluesky.ts";
 import { colouredPosts, isTidyTitle, leadWithPicture, topStories, twoColumns } from "../lib/layout.ts";
-import { about, dates, isCricket, isCricketTalk, pick, readLeague, readTours } from "../lib/cricket.ts";
+import { readBadminton, readBoxes } from "../lib/boxes.ts";
+import { about, dates, isCricket, isCricketTalk, merge, pick, readEspnCricket, readLeague, readTours } from "../lib/cricket.ts";
+import { raceName, readBoard } from "../lib/espn.ts";
+import { flagOf } from "../lib/flags.ts";
+import { order, sportOf } from "../lib/sports.ts";
 import { isKnown } from "../lib/known.ts";
 import { ownBackdrop, pickPhoto } from "../lib/backdrop.ts";
 import { guideFor } from "../lib/guide.ts";
@@ -260,4 +264,50 @@ test("cricket matches are read from Wikipedia, and today's internationals come f
   assert.ok(isCricket("IPL") && isCricket("cricket") && !isCricket("AI"));
   assert.ok(aboutMatch("SA vs IND 2nd T20I Highlights", tours) && !aboutMatch("India in space", tours));
   assert.ok(isCricketTalk("Stars win the match by 62 runs") && !isCricketTalk("Brent crude settled at $89.66/bbl"));
+});
+
+test("a topic finds its sport", () => {
+  const sports = ["IPL", "football", "NFL", "premier league", "real madrid", "NBA", "Formula 1", "hockey", "ice hockey", "PKL", "wimbledon", "live scores"].map(sportOf);
+  assert.deepEqual(sports, ["Cricket", "Football", "American football", "Football", "Football", "Basketball", "Racing", "Hockey", "Ice hockey", "Kabaddi", "Tennis", "Sports"]);
+  assert.ok([sportOf("AI"), sportOf("music"), sportOf("startups"), sportOf("space")].every((s) => s === null));
+  assert.deepEqual([flagOf("South Africa Women"), flagOf("GER"), flagOf("England"), flagOf("West Indies"), flagOf("Leeds United")], ["za", "de", "gb-eng", undefined, undefined]);
+});
+
+test("a football result has its score, goals and winner, and a postponed match is left out", () => {
+  const team = (id: string, name: string, score: string, homeAway: string) => ({ homeAway, score, team: { id, displayName: name } });
+  const event = (name: string, state = "post", completed = true, scores = ["0", "2"]) => ({
+    id: name, date: "2026-12-29T19:30Z", name, competitions: [{
+      id: "1", altGameNote: "English Premier League", status: { type: { state, completed, name } }, competitors: [team("2", "Leeds United", scores[1], "away"), team("1", "Hull City", scores[0], "home")],
+      details: [{ scoringPlay: true, team: { id: "2" }, clock: { displayValue: "5'" }, athletesInvolved: [{ shortName: "J. Justin" }] }],
+    }],
+  });
+  const [m, draw, next, ...none] = readBoard({ events: [event("STATUS_FULL_TIME"), event("DRAW", "post", true, ["1", "1"]), event("LATER", "pre", false), event("STATUS_POSTPONED", "post", false)] }, "goals");
+  assert.deepEqual([m.sides[0].name, m.sides[1].score, m.sides[1].won, m.sides[1].facts, m.result, m.international], ["Hull City", "2", true, [["Goals", "J. Justin 5'"]], "Leeds United won 2–0", false]);
+  assert.equal(draw.result, "Draw");
+  assert.ok(next.state === "next" && next.sides.every((s) => s.score === undefined)); // "0" before the start is not a score
+  assert.equal(none.length, 0);
+  assert.equal(raceName("Etihad Airways Abu Dhabi Grand Prix"), "Abu Dhabi Grand Prix");
+});
+
+test("live cricket scores from ESPN are added to the match we already have", () => {
+  const url = "https://www.espncricinfo.com/ci/engine/match/1548870.html";
+  const known = [{ id: url, international: true, competition: "3rd T20I", sides: [{ name: "South Africa Women" }, { name: "India Women" }], ground: "", from: "2026-12-30", to: "2026-12-30", result: null, url }];
+  const espn = (id: string, state: string, score: string) => ({
+    id, date: "2026-12-30T16:00:00Z", link: `https://www.espn.in/cricket/series/24559/game/${id}/a-vs-b-26th-match`, class: { internationalClassId: "10" },
+    fullStatus: { longSummary: "IND-W won by 5 runs (with 2 balls remaining)", type: { state } }, competitors: [{ displayName: "South Africa Women", score: "" }, { displayName: "India Women", score, winner: state === "post" }],
+  });
+  const all = merge(known, readEspnCricket({ sports: [{ leagues: [{ name: "Tour", events: [espn("1548870", "in", "92/4 (14.6/20 ov)"), espn("1548999", "post", "120/5 (20 ov)")] }] }] }));
+  assert.equal(all.length, 2);
+  assert.deepEqual([all[0].state, all[0].sides[1].score, all[0].sides[1].detail, all[0].result], ["live", "92/4", "14.6 overs", null]);
+  assert.equal(all[1].result, "India Women won by 5 runs");
+  assert.deepEqual(order([{ ...all[1], state: "next", id: "n" }, all[1], all[0]], "2026-12-30").map((m) => m.state), ["live", "done", "next"]);
+});
+
+test("hockey, kabaddi and badminton results are read from Wikipedia", () => {
+  const [hockey] = readBoxes("{{fieldhockeybox\n| date    = 22 December 2026\n| team1   = {{fh-rt|NED}}\n| score   = 2–0\n| team2   = {{fh|GER}}\n| goals1  = [[Joep|Van der Elst]] {{fhgoal|FG|21|PC|32}}\n| stadium = [[Tarongers]]}}", "2026–27 Men's FIH Pro League");
+  assert.deepEqual([hockey.competition, hockey.sides[0].name, hockey.sides[0].facts, hockey.result, hockey.ground], ["FIH Pro League", "Netherlands", [["Goals", "Van der Elst 21' 32'"]], "Netherlands won 2–0", "Tarongers"]);
+  const [kabaddi] = readBoxes("{{Kabaddiresult\n|date= 26 September\n|team1= {{WKabaddi-rt|IND}}\n|score= 37–34\n|team2= {{WKabaddi|IRI}}\n|stadium= Tokai\n}}", "Kabaddi at the 2026 Asian Games – Women's tournament");
+  assert.deepEqual([kabaddi.from, kabaddi.competition, kabaddi.result], ["2026-09-26", "Asian Games", "India Women won 37–34"]);
+  const [final] = readBadminton("| dates = 9–13 December\n===Men's singles===\n{{4TeamBracket-Tennis3\n| RD2-team1 = {{flagicon|INA}} [[Alwi Farhan]]\n| RD2-score1-1 = 9\n| RD2-score1-2 = 9\n| RD2-team2 = '''{{flagicon|DEN}} [[Anders Antonsen]]'''\n| RD2-score2-1 = '''21'''\n| RD2-score2-2 = '''21'''\n}}", "2026 BWF World Tour Finals");
+  assert.deepEqual([final.competition, final.to, final.sides[1].flag, final.sides[1].score, final.result], ["BWF World Tour Finals, men's singles final", "2026-12-13", "dk", "21 21", "Anders Antonsen won"]);
 });

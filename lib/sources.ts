@@ -20,7 +20,7 @@ class SourceError extends Error {}
 async function matchesFor(keyword: string): Promise<Match[]> {
   if (!isCricket(keyword)) return [];
   const today = new Date().toISOString().slice(0, 10);
-  return (await cricketMatches(keyword, today).catch(() => [])).filter((m) => m.from <= today);
+  return (await cricketMatches(keyword, today).catch(() => [])).filter((m) => m.from <= today && Date.parse(today) - Date.parse(m.to) <= 2 * 86_400_000);
 }
 
 /** Is this about one of the matches? Both teams must be named; "IND vs SA" counts too. */

@@ -48,7 +48,9 @@ Thousands of posts a day use a word like "cricket", so the word alone is not eno
 | Data | Service | Why |
 |---|---|---|
 | Videos | YouTube Data API | Official search with a free daily limit; also gives subscribers and views, used for ranking |
-| Today's cricket | [Wikipedia](https://en.wikipedia.org/wiki/Portal:Cricket) season pages (CC BY-SA) | Internationals and leagues in one open source, with scorecard links |
+| Scores | ESPN's public scoreboards (cricket, football, basketball, tennis, F1, rugby, golf, UFC, NFL, AFL, ice hockey, baseball) | Live and recent scores with no key. ESPN doesn't document or promise this service, so a real product should pay for a sports data licence |
+| Scores | [Wikipedia](https://en.wikipedia.org/wiki/Portal:Sports) (CC BY-SA): field hockey, kabaddi, badminton, and cricket's fixtures and best players | Open, with links to the scorecards |
+| Scores | [TheSportsDB](https://www.thesportsdb.com) free service: volleyball and handball | Open and free, three matches a day |
 | Posts | Mastodon public hashtags | Open and free |
 | Posts | Bluesky public search (people who write about the topic and verified accounts, last 14 days; cricket 2) | Open and free, no key |
 | Instagram, X, Facebook | Public posts whose links people shared on Bluesky, checked with each platform's official embed service | These platforms have no free public search; scraping would break their rules |
@@ -60,8 +62,8 @@ Thousands of posts a day use a word like "cricket", so the word alone is not eno
 - `lib/sources.ts`: one function per platform
 - `lib/trust.ts`: scores posts by followers, views or likes, and age
 - `lib/known.ts`: official and news accounts we trust on Instagram, X and Facebook
-- `lib/cricket.ts`: reads today's cricket matches
-- `app/Matches.tsx`: the row of matches
+- `lib/sports.ts`: which sport a topic is, and where its scores come from (`lib/espn.ts`, `lib/boxes.ts` and `lib/cricket.ts` read them)
+- `app/Matches.tsx`: the row of score cards; it updates every minute while a match is live
 - `lib/bluesky.ts`: Bluesky search
 - `lib/shared.ts`: finds shared Instagram, X and Facebook posts
 - `lib/similar.ts`: removes near-copies
@@ -99,7 +101,7 @@ The first screen lies on real newspaper pages from the early 1900s. They are dec
 ## Known limits
 
 - A big account is not always a good one. Followers and views are a simple measure of trust, not proof.
-- Only cricket has a list of matches. Other sports get ranked posts, not fixtures.
+- Boxing, athletics, swimming, table tennis and chess have no score cards, because I found no free source for their results. If ESPN changes its scoreboards, those cards disappear and the posts stay.
 - Volunteers update Wikipedia, so a result can appear some hours after the match. It has no live scores.
 - Topics match words, not meaning, so an off-topic post that contains the word can appear.
 - "Updated" shows when the app last checked. To save free limits, YouTube searches can be up to 6 hours old, and official channels up to 1 hour.

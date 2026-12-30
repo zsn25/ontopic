@@ -28,7 +28,13 @@ export type SummaryPoint = { text: string; sources: string[] }; // sources are p
 export type Trend = { title: string; about: string; url: string };
 export type Side = {
   name: string;
-  score?: string; // "179/6 (20 overs)", or "228 & 346" in a Test
+  score?: string; // "179/6 (20 overs)", "228 & 346" in a Test, "2" in football, "6 7 6" in tennis
+  detail?: string; // small, under the score: "4 on penalties"
+  won?: boolean; // undefined for a draw, or when nobody has won yet
+  flag?: string; // for a player: "in", "gb-eng"
+  short?: string; // a club's letters, "LEE"
+  color?: string; // a club's own colour, "#ffcd00"
+  facts?: [string, string][]; // "Goals": "Kane 12', 45'"
   bat?: string; // best batter, "Marizanne Kapp 71 (39)"
   bowl?: string; // best bowler, "Chloe Tryon 5/16"
 };
@@ -36,10 +42,14 @@ export type Match = {
   id: string;
   international: boolean;
   competition: string; // "3rd T20I" or "Big Bash League"
-  sides: [Side, Side];
+  sides: Side[]; // two teams or players, or the first three in a race
   ground: string;
   from: string; // first and last day at the ground, as 2026-12-30
   to: string;
   result: string | null; // null until someone has written it down
   url: string; // the scorecard
+  state?: "live" | "done" | "next"; // when the source tells us
+  start?: string; // the exact time, when we know it
+  clock?: string; // how far a live match is: "67'"
+  source?: "ESPN" | "Wikipedia" | "TheSportsDB";
 };

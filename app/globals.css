@@ -69,7 +69,7 @@
 /* The photo behind the top of the feed: dark where the words are, clear in the middle, and it melts into the page below. */
 .backdrop { animation: appear 0.7s ease-out; }
 @keyframes appear { from { opacity: 0; } }
-.backdrop-shade { background: linear-gradient(to bottom, rgb(23 15 46 / 0.72), rgb(23 15 46 / 0.42) 13rem, rgb(23 15 46 / 0.2) 60%, var(--color-night) 97%); }
+.backdrop-shade { background: linear-gradient(to bottom, rgb(23 15 46 / 0.78), rgb(23 15 46 / 0.64) 14rem, rgb(23 15 46 / 0.34) 65%, var(--color-night) 97%); }
 .backdrop-person { mask-image: linear-gradient(to right, transparent, #000 45%), linear-gradient(to top, transparent, #000 40%); mask-composite: intersect; }
 
 /* The scoreboard at a cricket ground. */
