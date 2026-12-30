@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Figtree Variable", system-ui, sans-serif;
+  --font-news: "Old Standard TT", Georgia, serif;
+  --color-paper: #f8f0da;
+  --font-head: "Bricolage Grotesque Variable", system-ui, sans-serif;
+  --color-ink: #170f2e; /* words on bright colours */
+  --color-night: #170f2e; /* the page */
+  --color-card: #281c4d;
+  --color-lift: #3b2c6b; /* things on a card */
+  --color-edge: #0b0619; /* the thick side of a 3D block */
+  --color-soft: #c3b8e6; /* quiet words on dark */
+  --color-violet: #5b23e0; /* the stage at the top */
+  --color-deep: #3a12a3;
+  --color-haze: #d9ceff; /* quiet words on violet */
+  --color-pen-0: #ffcb3d;
+  --color-pen-1: #ff8371;
+  --color-pen-2: #43e2c2;
+  --color-pen-3: #69c9ff;
+  --color-pen-4: #ff96d5;
+}
+
+@layer base {
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  .on-pen :focus-visible, .on-pen:focus-visible { outline-color: var(--color-ink); outline-offset: -5px; }
+  html { scroll-behavior: smooth; }
+}
+
+/* The highlighter pen: one flat colour that wraps neatly over line ends. */
+.mark {
+  color: var(--color-ink);
+  padding: 0.08em 0.18em;
+  margin: 0 -0.08em;
+  background: linear-gradient(var(--pen), var(--pen)) no-repeat 0 0 / 100% 100%;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.mark-new { animation: draw 0.6s ease-out 0.15s backwards; }
+@keyframes draw { from { background-size: 0 100%; } }
+
+/* 3D: a solid side under each block, cards that lean towards the mouse, and the standing deck. */
+.block-3d { box-shadow: 0 6px 0 var(--edge, var(--color-edge)); }
+.tilt { transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform 0.15s ease-out; }
+.press { transition: translate 0.1s, box-shadow 0.1s; }
+.press:active:not(:disabled) { translate: 0 5px; box-shadow: 0 1px 0 var(--edge, var(--color-edge)); }
+.deck-card { transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), filter 0.5s; }
+
+/* Newspaper cuttings: torn paper, a stroke of highlighter, and the pin that holds a topic to the globe. */
+@utility torn { clip-path: polygon(0 6%, 9% 0, 21% 4%, 34% 1%, 48% 5%, 63% 0, 77% 4%, 90% 1%, 100% 5%, 99% 38%, 100% 66%, 98.5% 96%, 86% 100%, 71% 96%, 55% 99%, 40% 95%, 26% 100%, 12% 96%, 1% 99%, 1.5% 64%, 0 35%); }
+/* Dark sky behind the Earth, so it and the topics stand out from the newspapers. */
+.space { background: radial-gradient(closest-side, rgb(11 6 40 / 0.95) 45%, rgb(11 6 40 / 0.75) 65%, transparent); }
+.cutting { filter: drop-shadow(0 3px 3px rgb(11 6 25 / 0.55)); }
+.pen-stroke { padding-inline: 0.15em; background: linear-gradient(var(--pen), var(--pen)) no-repeat 0 85% / 100% 52%; }
+.cutting:hover:not(:disabled) .pen-stroke { background-size: 100% 100%; }
+.pin { position: absolute; left: 50%; top: 50%; height: 2px; margin-top: -1px; background: #fff; transform-origin: 0 50%; pointer-events: none; }
+.pin::before { content: ""; position: absolute; left: -5px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--pen); border: 2px solid #fff; }
+
+.wait { animation: breathe 1.6s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: 0.55; } }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .mark-new, .wait { animation: none; }
+  .deck-card, .tilt, .press { transition: none; }
+}

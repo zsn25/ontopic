@@ -1,0 +1,90 @@
+# OnTopic: topic-based social feed
+
+A working prototype that brings recent posts on your topics from six platforms into one feed: YouTube, Instagram, X, Facebook, Bluesky and Mastodon. Matching words are marked in each topic's colour, so you can see why a post is there.
+
+## Run it
+
+You need Node.js 22.18 or newer.
+
+```bash
+npm install
+npm run dev
+```
+
+Open http://localhost:3000. Everything except YouTube works without any key.
+
+### Add YouTube (free)
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a project and enable **YouTube Data API v3**.
+2. Create an API key and restrict it to that API.
+3. Copy `.env.example` to `.env.local` and paste the key after `YOUTUBE_API_KEY=`.
+4. Restart the app.
+
+The key stays on the server and is never sent to the browser. `.env.local` is ignored by git.
+
+### Add the AI summary (optional)
+
+"What people are saying" is hidden until you set `SUMMARY_API_URL`, `SUMMARY_API_KEY` and `SUMMARY_MODEL`. Any AI service with the common "chat completions" format should work.
+
+## Try these
+
+- Start with `latest AI updates`, then add `climate, robotics`
+- Remove every topic to see the start screen
+- Add a public Instagram, Facebook or X post link to the feed
+
+## Where the data comes from
+
+| Data | Service | Why |
+|---|---|---|
+| Videos | YouTube Data API | Official search with a free daily limit |
+| Posts | Mastodon public hashtags | Open and free |
+| Posts | Bluesky public search (popular posts from the last 2 days) | Open and free, no key |
+| Instagram, X, Facebook | Public posts whose links people shared on Bluesky, checked with each platform's official embed service | These platforms have no free public search; scraping would break their rules |
+| Trending topics | Bluesky | Open and free; hidden if unavailable |
+
+## How the code is organised
+
+- `lib/http.ts`: timeouts, saved results, shared requests
+- `lib/sources.ts`: one function per platform
+- `lib/bluesky.ts`: Bluesky search
+- `lib/shared.ts`: finds shared Instagram, X and Facebook posts
+- `lib/similar.ts`: removes near-copies
+- `lib/layout.ts`: chooses the top stories, the first post, which short posts are coloured, and the two columns
+- `lib/popular.ts`: finds words used often in the feed
+- `lib/highlight.ts`: marks matching words in each topic's colour
+- `lib/summary.ts`: asks the AI for three points and checks its sources
+- `lib/embed.ts`: checks Facebook, Instagram and X links
+- `app/api/*`: the server routes
+- `app/page.tsx` and the files beside it: the screen (styled with Tailwind)
+- `app/Globe.tsx`: the globe with topics pinned around it: spinning, dragging, taps and keyboard
+- `app/earth.ts`: draws the Earth with day and night using WebGL, built into browsers (no 3D library)
+- `app/Deck.tsx`: the 3D deck of top stories
+- `app/tilt.ts`: cards lean towards the mouse; off for touch and for people who turn motion off
+- `lib/brand.ts`: the app's name, in one place
+
+Run the logic tests with `npm test`.
+
+## Photos
+
+The five subject photos in `public/subjects` are free to use (CC0 or public domain), made smaller for the web:
+
+- [Technology](https://www.rawpixel.com/image/5966842/computer-circuit-board-macro), [sport](https://www.rawpixel.com/image/11189703/jane-day-charity-cricket-game) and [business](https://www.rawpixel.com/image/3290484/free-photo-image-banister-boardwalk-bridge) from rawpixel
+- [Science](https://stocksnap.io/photo/space-galaxy-EGT98NP9TX) by NASA, from StockSnap
+- [Culture](https://commons.wikimedia.org/wiki/File:Interior,_Wellington_Opera_House_03.jpg) from Wikimedia Commons
+
+The Earth is made from two NASA photos: [by day](https://commons.wikimedia.org/wiki/File:Land_ocean_ice_2048.jpg) and [by night](https://commons.wikimedia.org/wiki/File:Earthlights_dmsp_1994%E2%80%931995.jpg).
+
+The first screen lies on real newspaper pages from the early 1900s. They are decoration, not live news, and Wikimedia Commons lists them as public domain: [running race](https://commons.wikimedia.org/wiki/File:Bay_to_Breakers_1912_newspaper.png), [climate](https://commons.wikimedia.org/wiki/File:19120614_Coal_consumption_affecting_climate_-_Plainfield_Courier_News_-_global_warming.jpg), [dinosaurs](https://commons.wikimedia.org/wiki/File:Brontosaurus_by_Charles_R._Knight_New-York_tribune.jpg), [seaside](https://commons.wikimedia.org/wiki/File:At_the_Seashore._F._Earl_Christy,_New_York_Tribune,_June_15,_1919.jpg), [Yosemite](https://commons.wikimedia.org/wiki/File:El_Capitan,_Yosemite,_New_York_Tribune,_September_28,_1919.jpg), [cartoons](https://commons.wikimedia.org/wiki/File:Among_Us_Mortals,_New_York_Tribune,_August_24,_1919.jpg), [bowling](https://commons.wikimedia.org/wiki/File:Thumheadline.jpg), [art](https://commons.wikimedia.org/wiki/File:The_Washington_Times_(1919)_%C2%AB_L%27affaire_des_faux_Rodin_%C2%BB_(B).jpg), [train](https://commons.wikimedia.org/wiki/File:Chicaco_Limited_NY_to_CHI.jpg), and two pages of [text](https://commons.wikimedia.org/wiki/File:Becker_Answers_Hylan%27s_Attack_On_Rent_Unions.jpg) and [headlines](https://commons.wikimedia.org/wiki/File:Morning_oregonian.jpg).
+
+## Known limits
+
+- "Top stories" are recent posts with a clear title and picture. They are not ranked by importance.
+- Topics match words, not meaning, so an off-topic post that contains the word can appear.
+- "Updated" shows when the app last checked. To save free limits, YouTube results can be up to 30 minutes old.
+- Each topic uses its own YouTube search, so many topics use the free limit faster.
+- Bluesky's keyless search is not guaranteed; if it refuses, the feed says so and carries on.
+- Instagram, X and Facebook show only posts that someone shared on Bluesky, not everything on those platforms. If Bluesky is down, these three stop too.
+- Facebook doesn't give the creator or time, so the feed shows who shared the post and when.
+- Mastodon searches by hashtag on one server (mastodon.social).
+- Saved results live in memory: they are lost on restart and not shared between servers.
+- Links people add are kept only in their own browser.
