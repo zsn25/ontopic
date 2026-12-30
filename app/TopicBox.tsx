@@ -25,11 +25,14 @@ export default function TopicBox({ topics, max, onAdd, onRemove }: Props) {
       className="flex flex-wrap items-center gap-x-2.5 gap-y-3 font-head text-[1.75rem] leading-none font-extrabold tracking-tight sm:gap-3 sm:text-5xl lg:text-6xl">
       <h1 className="py-1 in-[.newsroom]:torn in-[.newsroom]:bg-paper in-[.newsroom]:px-4 in-[.newsroom]:pt-3 in-[.newsroom]:pb-4 in-[.newsroom]:font-news in-[.newsroom]:text-ink">What's new in</h1>
       {topics.map((t) => (
-        <button key={t.label} type="button" aria-label={`Remove topic ${t.label}`} onClick={() => { onRemove(t); input.current?.focus({ preventScroll: true }); }}
-          className={`group flex min-h-11 max-w-full items-center gap-2 px-2.5 pt-0.5 pb-1 sm:gap-3 sm:px-3 sm:pt-1 sm:pb-2 block-3d press rounded-xl text-ink [--edge:rgb(11_6_25/0.7)] ${PENS[t.color]}`}>
-          <span className="truncate pb-1 group-hover:line-through group-hover:decoration-4">{t.label}</span>
-          <svg viewBox="0 0 12 12" aria-hidden="true" className="size-4 shrink-0 stroke-current stroke-[2.5] sm:size-5"><path d="M1 1l10 10M11 1L1 11" /></svg>
-        </button>
+        <span key={t.label} className={`group flex min-h-11 max-w-full items-center pl-2.5 sm:pl-3 block-3d rounded-xl text-ink [--edge:rgb(11_6_25/0.7)] ${PENS[t.color]}`}>
+          {/* Crossed out only while the × is pointed at, because only the × removes it. */}
+          <span className="min-w-0 truncate pt-0.5 pb-2 group-has-[button:hover]:line-through group-has-[button:hover]:decoration-4 sm:pt-1 sm:pb-3">{t.label}</span>
+          <button type="button" aria-label={`Remove topic ${t.label}`} title="Remove" onClick={() => { onRemove(t); input.current?.focus({ preventScroll: true }); }}
+            className="flex size-11 shrink-0 items-center justify-center self-center rounded-xl">
+            <svg viewBox="0 0 12 12" aria-hidden="true" className="size-4 stroke-current stroke-[2.5] sm:size-5"><path d="M1 1l10 10M11 1L1 11" /></svg>
+          </button>
+        </span>
       ))}
       {!full && (
         <span className="flex min-w-36 flex-1 sm:min-w-48 items-center gap-3">
