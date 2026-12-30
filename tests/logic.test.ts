@@ -14,6 +14,7 @@ import { isKnown } from "../lib/known.ts";
 import { ownBackdrop, pickPhoto } from "../lib/backdrop.ts";
 import { guideFor } from "../lib/guide.ts";
 import { isAbout, relevance, score, seconds, trustedFirst } from "../lib/trust.ts";
+import { fromLemmy } from "../lib/lemmy.ts";
 import { popularWords } from "../lib/popular.ts";
 import { dropCopies } from "../lib/similar.ts";
 import { instagramCaption, instagramTime, xText } from "../lib/shared.ts";
@@ -317,4 +318,26 @@ test("hockey, kabaddi and badminton results are read from Wikipedia", () => {
   assert.deepEqual([kabaddi.from, kabaddi.competition, kabaddi.result], ["2026-09-26", "Asian Games", "India Women won 37–34"]);
   const [final] = readBadminton("| dates = 9–13 December\n===Men's singles===\n{{4TeamBracket-Tennis3\n| RD2-team1 = {{flagicon|INA}} [[Alwi Farhan]]\n| RD2-score1-1 = 9\n| RD2-score1-2 = 9\n| RD2-team2 = '''{{flagicon|DEN}} [[Anders Antonsen]]'''\n| RD2-score2-1 = '''21'''\n| RD2-score2-2 = '''21'''\n}}", "2026 BWF World Tour Finals");
   assert.deepEqual([final.competition, final.to, final.sides[1].flag, final.sides[1].score, final.result], ["Men's singles final, World Tour Finals", "2026-12-13", "dk", "21 21", "Anders Antonsen won"]);
+});
+
+test("Lemmy posts are kept only when they are about the topic, liked and clean", () => {
+  const post = (name: string, score = 50, more = {}, community = "Art Share") => ({
+    post: { id: 1, name, body: "See ![](https://a.b/c.png) my [new bowl](https://a.b)", published: "2026-12-20T10:00:00Z", nsfw: false, removed: false, deleted: false, ap_id: "https://lemmy.world/post/1", language_id: 37, ...more },
+    creator: { name: "ann", actor_id: "https://lemmy.world/u/ann", bot_account: false },
+    community: { name: community.toLowerCase(), title: community, nsfw: false }, counts: { score, comments: 2 },
+  });
+  const kept = fromLemmy(post("My first pottery bowl"), "pottery");
+  assert.deepEqual([kept?.source, kept?.creator, kept?.url, kept?.text], ["lemmy", "ann", "https://lemmy.world/post/1", "See  my new bowl"]);
+  assert.ok(fromLemmy(post("What do you think?", 50, {}, "Pottery"), "pottery")); // posted in a community about the topic
+  assert.equal(fromLemmy(post("A phone tray"), "pottery"), null);
+  assert.equal(fromLemmy(post("My first pottery bowl", 1), "pottery"), null);
+  assert.equal(fromLemmy(post("My first pottery bowl", 50, { nsfw: true }), "pottery"), null);
+  assert.equal(fromLemmy(post("Pottery aus Berlin", 50, { language_id: 32 }), "pottery"), null);
+});
+
+test("looser rules are used only while a topic has too few posts", () => {
+  const all = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+  assert.deepEqual(trustedFirst(all, (n) => n <= 5, () => true, 5, () => true), [1, 2, 3, 4, 5]);
+  assert.deepEqual(trustedFirst(all, (n) => n <= 2, (n) => n <= 4, 5), [1, 2, 3, 4]);
+  assert.deepEqual(trustedFirst(all, (n) => n <= 2, (n) => n <= 4, 5, (n) => n <= 6), [1, 2, 3, 4, 5, 6]);
 });

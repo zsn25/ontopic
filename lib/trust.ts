@@ -36,10 +36,14 @@ export function relevance({ headline = "", text = "", bio = "", rich = false }: 
   return (mentions(headline, keyword) ? 1.5 : mentions(text.slice(0, 120), keyword) ? 1 : mentions(text, keyword) ? 0.5 : 0) + (isAbout(bio, keyword) ? 1 : 0) + (rich ? 1 : 0);
 }
 
-/** Keep trusted posts. If a small topic has very few, fall back to the best of the rest rather than an empty feed. */
-export function trustedFirst<T>(items: T[], isTrusted: (item: T) => boolean, isAcceptable: (item: T) => boolean, enough = 5): T[] {
-  const trusted = items.filter(isTrusted);
-  return trusted.length >= enough ? trusted : [...trusted, ...items.filter((i) => !isTrusted(i) && isAcceptable(i))];
+/**
+ * Keep trusted posts. If a small topic has very few, fall back to the best of the rest rather than an empty feed,
+ * and if there are still very few, to the `lastly` ones. Each step only runs when the one before wasn't enough.
+ */
+export function trustedFirst<T>(items: T[], isTrusted: (item: T) => boolean, isAcceptable: (item: T) => boolean, enough = 5, lastly?: (item: T) => boolean): T[] {
+  let kept = items.filter(isTrusted);
+  for (const rule of [isAcceptable, ...(lastly ? [lastly] : [])]) if (kept.length < enough) kept = [...kept, ...items.filter((i) => !kept.includes(i) && rule(i))];
+  return kept;
 }
 
 /** "PT1H2M3S" -> 3723. YouTube gives "P0D" while a stream is still running. */

@@ -25,7 +25,7 @@ type Loaded = FeedResponse & { at: number };
 const LINKS_KEY = "topic-feed-links";
 const OFFICIAL_FIRST = 6;
 const CHECK_EVERY = 3 * 60_000;
-const SOURCES: SourceId[] = ["youtube", "instagram", "x", "facebook", "bluesky", "mastodon"];
+const SOURCES: SourceId[] = ["youtube", "instagram", "x", "facebook", "bluesky", "mastodon", "lemmy"];
 const KINDS: { id: Kind; name: string }[] = [{ id: "video", name: "Videos" }, { id: "image", name: "Images" }, { id: "text", name: "Posts" }];
 
 /** Add topics, giving each the first pen colour that is free. */

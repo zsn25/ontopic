@@ -74,6 +74,9 @@ export async function profilesOf(posts: BlueskyPost[]): Promise<Map<string, Prof
 /** Bluesky's own blue tick: a real newsroom, club or public person. */
 export const isVerified = ({ author: { verification: v } }: BlueskyPost) => v?.verifiedStatus === "valid" || v?.trustedVerifierStatus === "valid";
 
+/** "#pottery" in the text: the writer says what the post is about. */
+const tagged = (text: string, keyword: string) => text.toLowerCase().includes(`#${keyword.toLowerCase().replace(/\s+/g, "")}`);
+
 /** Popular posts by people who write about this topic, or news from verified accounts. */
 export async function bluesky(keyword: string): Promise<FeedItem[]> {
   const sport = isCricket(keyword);
@@ -87,7 +90,13 @@ export async function bluesky(keyword: string): Promise<FeedItem[]> {
     real,
     (p) => (who(p).followers >= 2_000 && isAbout(who(p).bio, keyword)) || (isVerified(p) && who(p).followers >= 1_000 && (sport || mentions(headline(p), keyword))),
     (p) => isVerified(p) && who(p).followers >= 20_000,
-    3,
+    sport ? 3 : 8,
+    // A small topic: people who write about it, or a liked story or picture about it. Without this, jokes that only borrow the word get in.
+    sport ? undefined : (p) => {
+      const near = mentions(p.record.text.slice(0, 120), keyword);
+      if (isAbout(who(p).bio, keyword)) return who(p).followers >= 300 && (p.likeCount ?? 0) >= 2 && (near || mentions(headline(p), keyword));
+      return who(p).followers >= 1_000 && (p.likeCount ?? 0) >= 5 && (mentions(headline(p), keyword) || (near && fromBluesky(p)?.image != null && tagged(p.record.text, keyword)));
+    },
   ).flatMap((p) => {
     const item = fromBluesky(p);
     if (!item) return [];

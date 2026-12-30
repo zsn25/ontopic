@@ -1,6 +1,6 @@
 # OnTopic: topic-based social feed
 
-A working prototype that brings recent posts on your topics from six platforms into one feed: YouTube, Instagram, X, Facebook, Bluesky and Mastodon. Matching words are marked in each topic's colour, so you can see why a post is there.
+A working prototype that brings recent posts on your topics from seven platforms into one feed: YouTube, Instagram, X, Facebook, Bluesky, Mastodon and Lemmy. Matching words are marked in each topic's colour, so you can see why a post is there.
 
 Live: https://ontopic.vercel.app
 
@@ -53,6 +53,7 @@ Thousands of posts a day use a word like "cricket", so the word alone is not eno
 | Scores | [TheSportsDB](https://www.thesportsdb.com) free service: volleyball and handball | Open and free, three matches a day |
 | Posts | Mastodon public hashtags | Open and free |
 | Posts | Bluesky public search (people who write about the topic and verified accounts, last 14 days; cricket 2) | Open and free, no key |
+| Posts | [Lemmy](https://join-lemmy.org) public search (communities like Reddit; the best-voted posts of the last month) | Open and free, no key |
 | Instagram, X, Facebook | Public posts whose links people shared on Bluesky, checked with each platform's official embed service | These platforms have no free public search; scraping would break their rules |
 | Trending topics | Bluesky | Open and free; hidden if unavailable |
 
@@ -65,6 +66,7 @@ Thousands of posts a day use a word like "cricket", so the word alone is not eno
 - `lib/sports.ts`: which sport a topic is, and where its scores come from (`lib/espn.ts`, `lib/boxes.ts` and `lib/cricket.ts` read them)
 - `app/Matches.tsx`: the row of score cards; it updates every minute while a match is live
 - `lib/bluesky.ts`: Bluesky search
+- `lib/lemmy.ts`: Lemmy search; asks two servers and uses the first answer
 - `lib/shared.ts`: finds shared Instagram, X and Facebook posts
 - `lib/similar.ts`: removes near-copies
 - `lib/layout.ts`: chooses the top stories, the first post, which short posts are coloured, and the two columns
@@ -110,6 +112,7 @@ The first screen lies on real newspaper pages from the early 1900s. They are dec
 - Bluesky's keyless search is not guaranteed; if it refuses, the feed says so and carries on.
 - Instagram, X and Facebook show only posts that someone shared on Bluesky, not everything on those platforms. If Bluesky is down, these three stop too.
 - Facebook doesn't give the creator or time, so the feed shows who shared the post and when.
+- When a topic has few trusted posts, smaller accounts that write about it are let in. Some narrow topics, such as "quantum computing", still show very few posts once the YouTube searches run out.
 - Mastodon searches by hashtag on one server (mastodon.social).
 - Saved results live in memory: they are lost on restart and not shared between servers.
 - Links people add are kept only in their own browser.

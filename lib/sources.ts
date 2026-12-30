@@ -3,6 +3,7 @@ import { bluesky } from "./bluesky.ts";
 import { cricketMatches, isCricket, isCricketTalk } from "./cricket.ts";
 import { htmlToText, isEnglish, mentions } from "./keywords.ts";
 import { guideFor } from "./guide.ts";
+import { lemmy } from "./lemmy.ts";
 import { isKnown } from "./known.ts";
 import { dropCopies } from "./similar.ts";
 import { sharedPosts } from "./shared.ts";
@@ -157,10 +158,10 @@ async function mastodon(keyword: string): Promise<FeedItem[]> {
   const posts = await fetchJson<Post[]>(`https://mastodon.social/api/v1/timelines/tag/${encodeURIComponent(tag)}?limit=40`);
   const englishOnly = isEnglish(keyword);
   const readable = (p: Post) => !englishOnly || !p.language || p.language.startsWith("en");
-  const shown = posts.filter((p) => !p.sensitive && !p.spoiler_text && readable(p) && p.account.followers_count >= 1_000);
+  const shown = posts.filter((p) => !p.sensitive && !p.spoiler_text && readable(p) && p.account.followers_count >= 300);
   const bio = (p: Post) => `${p.account.display_name} ${htmlToText(p.account.note)}`;
   // People who write about this topic, or a post that links to a story about it.
-  const chosen = trustedFirst(shown, (p) => isAbout(bio(p), keyword) || mentions(p.card?.title ?? "", keyword), (p) => p.account.followers_count >= 5_000, 3);
+  const chosen = trustedFirst(shown, (p) => p.account.followers_count >= 1_000 && (isAbout(bio(p), keyword) || mentions(p.card?.title ?? "", keyword)), (p) => p.account.followers_count >= 5_000, 3, (p) => p.account.followers_count >= 1_000 || isAbout(bio(p), keyword));
   return chosen.map((p): FeedItem => {
     const pictures = p.media_attachments.filter((m) => m.preview_url);
     const first = pictures[0];
@@ -220,6 +221,7 @@ const SOURCES: { id: SourceId; name: string; ttl: number; load: (keyword: string
   { id: "youtube", name: "YouTube", ttl: 60 * MINUTE, load: youtube }, // longest, because its free limit is smallest
   { id: "bluesky", name: "Bluesky", ttl: 3 * MINUTE, load: bluesky },
   { id: "mastodon", name: "Mastodon", ttl: 2 * MINUTE, load: mastodon },
+  { id: "lemmy", name: "Lemmy", ttl: 15 * MINUTE, load: lemmy },
   { id: "instagram", name: "Instagram", ttl: 15 * MINUTE, load: (k) => sharedPosts("instagram", k) },
   { id: "x", name: "X", ttl: 15 * MINUTE, load: (k) => sharedPosts("x", k) },
   { id: "facebook", name: "Facebook", ttl: 15 * MINUTE, load: (k) => sharedPosts("facebook", k) },

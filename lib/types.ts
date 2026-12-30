@@ -1,4 +1,4 @@
-export type SourceId = "youtube" | "bluesky" | "mastodon" | "facebook" | "instagram" | "x";
+export type SourceId = "youtube" | "bluesky" | "mastodon" | "facebook" | "instagram" | "x" | "lemmy";
 export type Kind = "video" | "image" | "text";
 
 export type FeedItem = {
