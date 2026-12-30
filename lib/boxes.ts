@@ -69,7 +69,7 @@ export function readBadminton(wiki: string, page: string): Match[] {
       const games = a.sets.filter((s, i) => s > (b.sets[i] ?? 0)).length;
       const winner = games > a.sets.length / 2 ? 0 : 1;
       return [{
-        id: `${page}:${n}:${round}:${first}`, state: "done", international: true, competition: `${page.replace(/^\d{4} /, "")}, ${event.toLowerCase()} ${label}`.replace(/, +/, ", "),
+        id: `${page}:${n}:${round}:${first}`, state: "done", international: true, competition: `${event} ${label}, ${page.replace(/^\d{4} (BWF )?/, "")}`.trim(),
         sides: sides.map(({ sets, ...side }, i) => ({ ...side, won: sets.length ? i === winner : undefined })), ground: plain(info("venue")), from: label === "final" ? when.to : when.from, to: when.to,
         result: `${sides[winner].name} won`, url: link(page), source: "Wikipedia",
       }];

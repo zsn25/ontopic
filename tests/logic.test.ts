@@ -309,5 +309,5 @@ test("hockey, kabaddi and badminton results are read from Wikipedia", () => {
   const [kabaddi] = readBoxes("{{Kabaddiresult\n|date= 26 September\n|team1= {{WKabaddi-rt|IND}}\n|score= 37–34\n|team2= {{WKabaddi|IRI}}\n|stadium= Tokai\n}}", "Kabaddi at the 2026 Asian Games – Women's tournament");
   assert.deepEqual([kabaddi.from, kabaddi.competition, kabaddi.result], ["2026-09-26", "Asian Games", "India Women won 37–34"]);
   const [final] = readBadminton("| dates = 9–13 December\n===Men's singles===\n{{4TeamBracket-Tennis3\n| RD2-team1 = {{flagicon|INA}} [[Alwi Farhan]]\n| RD2-score1-1 = 9\n| RD2-score1-2 = 9\n| RD2-team2 = '''{{flagicon|DEN}} [[Anders Antonsen]]'''\n| RD2-score2-1 = '''21'''\n| RD2-score2-2 = '''21'''\n}}", "2026 BWF World Tour Finals");
-  assert.deepEqual([final.competition, final.to, final.sides[1].flag, final.sides[1].score, final.result], ["BWF World Tour Finals, men's singles final", "2026-12-13", "dk", "21 21", "Anders Antonsen won"]);
+  assert.deepEqual([final.competition, final.to, final.sides[1].flag, final.sides[1].score, final.result], ["Men's singles final, World Tour Finals", "2026-12-13", "dk", "21 21", "Anders Antonsen won"]);
 });

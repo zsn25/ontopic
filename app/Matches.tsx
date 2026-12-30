@@ -15,6 +15,7 @@ function when(match: Match, today: string): string {
   if (match.from !== match.to && match.from <= today && match.to >= today) return `Today, day ${daysBetween(match.from, today) + 1}`; // a Test match
   const start = match.start && match.from === match.to ? new Date(match.start) : null;
   if (match.state === "next" && start) return `${nameOfDay(localDay(start), today)}, ${start.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}`;
+  if (match.from !== match.to && daysBetween(match.to, today) > 1) return `${shortDay(match.from)} – ${shortDay(match.to)}`;
   return nameOfDay(start ? localDay(start) : match.to, today);
 }
 
