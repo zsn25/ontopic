@@ -26,10 +26,10 @@ export default function TopicBox({ topics, max, onAdd, onRemove }: Props) {
       <h1 className="py-1 in-[.newsroom]:torn in-[.newsroom]:bg-paper in-[.newsroom]:px-4 in-[.newsroom]:pt-3 in-[.newsroom]:pb-4 in-[.newsroom]:font-news in-[.newsroom]:text-ink">What's new in</h1>
       {topics.map((t) => (
         <span key={t.label} className={`group flex min-h-11 max-w-full items-center pl-2.5 sm:pl-3 block-3d rounded-xl text-ink [--edge:rgb(11_6_25/0.7)] ${PENS[t.color]}`}>
-          {/* Crossed out only while the × is pointed at, because only the × removes it. */}
-          <span className="min-w-0 truncate pt-0.5 pb-2 group-has-[button:hover]:line-through group-has-[button:hover]:decoration-4 sm:pt-1 sm:pb-3">{t.label}</span>
+          {/* Crossed out only while the × has the mouse or keyboard focus, and never on touch screens. */}
+          <span className="min-w-0 truncate pt-0.5 pb-2 [@media(hover:hover)]:group-has-[button:is(:hover,:focus-visible)]:line-through [@media(hover:hover)]:group-has-[button:is(:hover,:focus-visible)]:decoration-4 sm:pt-1 sm:pb-3">{t.label}</span>
           <button type="button" aria-label={`Remove topic ${t.label}`} title="Remove" onClick={() => { onRemove(t); input.current?.focus({ preventScroll: true }); }}
-            className="flex size-11 shrink-0 items-center justify-center self-center rounded-xl">
+            className="flex size-11 shrink-0 items-center justify-center self-center rounded-xl focus-visible:-outline-offset-4 focus-visible:outline-ink">
             <svg viewBox="0 0 12 12" aria-hidden="true" className="size-4 stroke-current stroke-[2.5] sm:size-5"><path d="M1 1l10 10M11 1L1 11" /></svg>
           </button>
         </span>
