@@ -1,5 +1,6 @@
 import { fetchJson } from "./http.ts";
 import { isEnglish } from "./keywords.ts";
+import { score, trustedFirst } from "./trust.ts";
 import type { FeedItem } from "./types.ts";
 
 type BlueskyMedia = {
@@ -11,7 +12,9 @@ type BlueskyMedia = {
 };
 export type BlueskyPost = {
   uri: string;
-  author: { did: string; handle: string; displayName?: string; avatar?: string; labels?: { val: string }[] };
+  author: { did: string; handle: string; displayName?: string; avatar?: string; labels?: { val: string }[]; verification?: { verifiedStatus?: string; trustedVerifierStatus?: string } };
+  likeCount?: number;
+  repostCount?: number;
   record: { text: string; createdAt: string; reply?: unknown; facets?: { features: { uri?: string }[] }[] };
   labels?: { val: string }[];
   embed?: BlueskyMedia & { media?: BlueskyMedia };
@@ -56,7 +59,27 @@ export async function searchBluesky(keyword: string, options: Record<string, str
   return posts;
 }
 
-/** Popular posts from the last 2 days. "latest" brings mostly random replies; we sort by time ourselves. */
+/** How many followers each author has. Bluesky answers for 25 people at a time. */
+export async function followersOf(posts: BlueskyPost[]): Promise<Map<string, number>> {
+  const ids = [...new Set(posts.map((p) => p.author.did))];
+  const groups = Array.from({ length: Math.ceil(ids.length / 25) }, (_, i) => ids.slice(i * 25, i * 25 + 25));
+  const found = await Promise.all(groups.map((group) =>
+    fetchJson<{ profiles: { did: string; followersCount?: number }[] }>(`https://api.bsky.app/xrpc/app.bsky.actor.getProfiles?${group.map((id) => `actors=${encodeURIComponent(id)}`).join("&")}`)));
+  return new Map(found.flatMap((f) => f.profiles).map((p) => [p.did, p.followersCount ?? 0]));
+}
+
+/** Bluesky's own blue tick: a real newsroom, club or public person. */
+export const isVerified = ({ author: { verification: v } }: BlueskyPost) => v?.verifiedStatus === "valid" || v?.trustedVerifierStatus === "valid";
+
+/** Popular posts from the last 2 days, from verified or widely followed accounts. */
 export async function bluesky(keyword: string): Promise<FeedItem[]> {
-  return (await searchBluesky(keyword, { sort: "top", limit: "50" }, 2)).flatMap((p) => fromBluesky(p) ?? []);
+  const posts = await searchBluesky(keyword, { sort: "top", limit: "100" }, 2);
+  const followers = await followersOf(posts);
+  const count = (p: BlueskyPost) => followers.get(p.author.did) ?? 0;
+  return trustedFirst(posts, (p) => isVerified(p) && count(p) >= 1_000, (p) => count(p) >= 20_000).flatMap((p) => {
+    const item = fromBluesky(p);
+    if (!item) return [];
+    const reactions = (p.likeCount ?? 0) + (p.repostCount ?? 0);
+    return { ...item, followers: count(p), score: score({ followers: count(p), reactions, publishedAt: item.publishedAt }) };
+  });
 }

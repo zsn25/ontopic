@@ -1,7 +1,9 @@
 import { cached, fetchJson } from "./http.ts";
-import { type BlueskyPost, blueskyAuthor, isShowable, searchBluesky } from "./bluesky.ts";
+import { type BlueskyPost, blueskyAuthor, followersOf, isShowable, isVerified, searchBluesky } from "./bluesky.ts";
 import { oembedUrl, type ParsedLink, parsePostLink } from "./embed.ts";
 import { htmlToText, mentions } from "./keywords.ts";
+import { isKnown } from "./known.ts";
+import { score, trustedFirst } from "./trust.ts";
 import type { FeedItem } from "./types.ts";
 
 // Instagram, X and Facebook don't offer free public search. But people share links to public
@@ -36,6 +38,10 @@ export function xText(html: string): { text: string; lang: string } {
   return { lang: m?.[1] ?? "", text: htmlToText(m?.[2] ?? "").replace(/(https:\/\/t\.co|pic\.twitter\.com)\/\w+/g, "").trim() };
 }
 
+/** The page title Bluesky saved with the link. For Instagram it holds the creator and the caption. */
+const cardOf = (post: BlueskyPost) => post.embed?.external ?? post.embed?.media?.external;
+const creatorOf = (link: ParsedLink, post: BlueskyPost) => link.creator ?? instagramCaption(cardOf(post)?.title ?? "")?.creator;
+
 /** What the person who shared it wrote, without the link itself. */
 const comment = (post: BlueskyPost) => post.record.text.replace(/\S*(instagram|facebook|twitter|\bx)\.com\/?\S*/gi, "").trim();
 
@@ -45,7 +51,7 @@ function linksIn(post: BlueskyPost): ParsedLink[] {
 }
 
 export async function sharedPosts(source: keyof typeof DOMAINS, keyword: string): Promise<FeedItem[]> {
-  const posts = await searchBluesky(keyword, { domain: DOMAINS[source], sort: "latest", limit: "60" }, 14);
+  const posts = await searchBluesky(keyword, { domain: DOMAINS[source], sort: "top", limit: "100" }, 14);
   const found = new Map<string, { link: ParsedLink; post: BlueskyPost }>();
   for (const post of posts.filter(isShowable)) {
     for (const link of linksIn(post)) if (link.source === source && !found.has(link.id)) found.set(link.id, { link, post });
@@ -54,7 +60,16 @@ export async function sharedPosts(source: keyof typeof DOMAINS, keyword: string)
     const time = link.publishedAt ?? instagramTime(link.url);
     return !time || Date.now() - Date.parse(time) < 30 * DAY; // people also share very old posts
   });
-  const items = await Promise.all(recent.slice(0, CHECK_PER_TOPIC).map(({ link, post }) => toItem(link, post, keyword)));
+  // Made by an account we know, or shared by someone verified; otherwise by someone with a real audience.
+  const followers = await followersOf(recent.map(({ post }) => post));
+  const audience = (post: BlueskyPost) => followers.get(post.author.did) ?? 0;
+  const good = trustedFirst(recent, ({ link, post }) => isKnown(creatorOf(link, post)) || (isVerified(post) && audience(post) >= 1_000), ({ post }) => audience(post) >= 3_000);
+  const items = await Promise.all(good.slice(0, CHECK_PER_TOPIC).map(async ({ link, post }) => {
+    const item = await toItem(link, post, keyword);
+    if (!item) return null;
+    const reach = isKnown(item.creator) || isKnown(link.creator) ? 1_000_000 : audience(post); // known accounts are at least this big
+    return { ...item, followers: audience(post), score: score({ followers: reach, reactions: post.likeCount ?? 0, publishedAt: item.publishedAt ?? post.record.createdAt }) };
+  }));
   return items.filter((i) => i !== null);
 }
 
@@ -65,7 +80,7 @@ async function toItem(link: ParsedLink, post: BlueskyPost, keyword: string): Pro
   } catch {
     return null; // private, deleted, or not allowed to be shown elsewhere
   }
-  const card = post.embed?.external ?? post.embed?.media?.external;
+  const card = cardOf(post);
   const caption = link.source === "instagram" ? instagramCaption(card?.title ?? "") : null;
   const x = link.source === "x" ? xText(info.html ?? "") : null;
   if (x && /^[\x20-\x7e]+$/.test(keyword) && /^(?!en|und|zxx|qme|qht|art)[a-z]/.test(x.lang)) return null; // same language rule as the other platforms

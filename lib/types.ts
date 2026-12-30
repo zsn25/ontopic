@@ -14,6 +14,8 @@ export type FeedItem = {
   avatar?: string;
   url: string; // the original post
   publishedAt: string | null;
+  followers?: number; // of the creator, or of the person who shared the post
+  score?: number; // higher is better; see lib/trust.ts
   image: { url: string; alt: string; width: number; height: number; count: number } | null;
   embedUrl: string | null; // a player or official embed
   sharedBy?: { name: string; url: string; text: string; at: string }; // who shared the link on Bluesky
@@ -23,3 +25,15 @@ export type SourceStatus = { source: SourceId; ok: boolean; count: number; messa
 export type FeedResponse = { keywords: string[]; items: FeedItem[]; sources: SourceStatus[]; summary: boolean };
 export type SummaryPoint = { text: string; sources: string[] }; // sources are post ids
 export type Trend = { title: string; about: string; url: string };
+export type Side = { name: string; score?: string };
+export type Match = {
+  id: string;
+  international: boolean;
+  competition: string; // "3rd T20I" or "Big Bash League"
+  sides: [Side, Side];
+  ground: string;
+  from: string; // first and last day at the ground, as 2026-12-30
+  to: string;
+  result: string | null; // null until someone has written it down
+  url: string; // the scorecard
+};

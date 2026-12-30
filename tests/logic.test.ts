@@ -5,10 +5,13 @@ import { htmlToText, mentions, parseKeywords } from "../lib/keywords.ts";
 import { clip, segments, shortLinks } from "../lib/highlight.ts";
 import { type BlueskyPost, fromBluesky } from "../lib/bluesky.ts";
 import { colouredPosts, isTidyTitle, leadWithPicture, topStories, twoColumns } from "../lib/layout.ts";
+import { about, dates, isCricket, isCricketTalk, pick, readLeague, readTours } from "../lib/cricket.ts";
+import { isKnown } from "../lib/known.ts";
+import { score, seconds, trustedFirst } from "../lib/trust.ts";
 import { popularWords } from "../lib/popular.ts";
 import { dropCopies } from "../lib/similar.ts";
 import { instagramCaption, instagramTime, xText } from "../lib/shared.ts";
-import { share, tidy } from "../lib/sources.ts";
+import { aboutMatch, share, tidy } from "../lib/sources.ts";
 import { parseSummary } from "../lib/summary.ts";
 import type { FeedItem } from "../lib/types.ts";
 
@@ -142,4 +145,67 @@ test("top stories need a picture and a clear title, and two columns keep every p
   assert.equal(left[0].id, "a");
   assert.equal(right[0].id, "b");
   assert.deepEqual([...left, ...right].map((i) => i.id).sort(), ["a", "b", "c", "d"]);
+});
+
+test("big accounts and watched posts come first, and tiny accounts are left out", () => {
+  const now = Date.parse("2026-12-30T12:00:00Z");
+  const at = "2026-12-30T00:00:00Z";
+  const official = score({ followers: 10_600_000, reactions: 1_600_000, publishedAt: at }, now);
+  assert.ok(official > score({ followers: 15_000, reactions: 800, publishedAt: at }, now));
+  assert.ok(official > score({ followers: 10_600_000, reactions: 1_600_000, publishedAt: "2026-12-25T00:00:00Z" }, now));
+  // Enough trusted posts: nothing else gets in. Too few: the next best fill up, never the worst.
+  const big = (n: number) => n >= 100;
+  const fair = (n: number) => n >= 10;
+  assert.deepEqual(trustedFirst([100, 50, 200, 5], big, fair, 2), [100, 200]);
+  assert.deepEqual(trustedFirst([100, 50, 5], big, fair, 2), [100, 50]);
+  assert.equal(seconds("PT1H2M3S"), 3723);
+  assert.equal(seconds("P0D"), 0);
+  assert.ok(isKnown("@BBCSport") && isKnown("BBC SPORT") && !isKnown("QuizHob"));
+});
+
+test("cricket matches are read from Wikipedia, and today's internationals come first", () => {
+  const yearOf = (month: number) => (month >= 7 ? 2026 : 2027);
+  assert.deepEqual(dates("26–30 December", yearOf), { from: "2026-12-26", to: "2026-12-30" });
+  assert.deepEqual(dates("30 December – 3 January", yearOf), { from: "2026-12-30", to: "2027-01-03" });
+  assert.equal(dates("TBA", yearOf), null);
+
+  const tours = readTours(`==December==
+===India women in South Africa===
+{| class="wikitable"
+! colspan="4"| WT20I series
+|-
+| [https://www.cricinfo.com/ci/engine/match/1.html WT20I 3109] || 29 December || [[JB Marks Oval]], [[Potchefstroom]] || {{crw|SA}} by 29 runs
+|-
+| [https://www.cricinfo.com/ci/engine/match/2.html WT20I 3112] || 30 December || [[JB Marks Oval]], [[Potchefstroom]] ||
+|}
+===2026 Oman Tri-Nation Series (round 23)===
+{|
+|-
+| [https://www.cricinfo.com/ci/engine/match/3.html ODI 5028] || 30 December || {{cr|OMA}} || {{cr|CAN}} || [[Al Amarat]] || {{cr|OMA}} by 41 runs
+|}`, "Page", yearOf);
+  assert.deepEqual(tours.map((m) => [m.competition, m.sides[0].name, m.sides[1].name, m.result]), [
+    ["1st T20I", "South Africa Women", "India Women", "South Africa Women won by 29 runs"],
+    ["2nd T20I", "South Africa Women", "India Women", null],
+    ["2026 Oman Tri-Nation Series", "Oman", "Canada", "Oman won by 41 runs"],
+  ]);
+
+  const league = readLeague(`{{Single-innings cricket match
+| date = 30 December 2026
+| team1 = [[Perth Scorchers]] (H)
+| team2 = [[Sydney Thunder|Thunder]]
+| score1 = 4/204 (20 overs)
+| score2 =
+| result =
+| report = [https://www.cricinfo.com/ci/engine/match/4.html Scorecard]
+| venue = [[Perth Stadium]], [[Perth]]
+}}`, "Page", "Big Bash League");
+  assert.deepEqual(league[0].sides, [{ name: "Perth Scorchers", score: "4/204 (20 overs)" }, { name: "Thunder", score: undefined }]);
+
+  const all = [...league, ...tours];
+  assert.deepEqual(pick(all, "2026-12-30").map((m) => m.id.match(/\d+/)![0]), ["2", "3", "4", "1"]);
+  assert.deepEqual(about(all, "BBL").map((m) => m.competition), ["Big Bash League"]);
+  assert.equal(about(all, "India cricket").length, 2);
+  assert.ok(isCricket("IPL") && isCricket("cricket") && !isCricket("AI"));
+  assert.ok(aboutMatch("SA vs IND 2nd T20I Highlights", tours) && !aboutMatch("India in space", tours));
+  assert.ok(isCricketTalk("Stars win the match by 62 runs") && !isCricketTalk("Brent crude settled at $89.66/bbl"));
 });

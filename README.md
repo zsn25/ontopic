@@ -34,13 +34,22 @@ The key stays on the server and is never sent to the browser. `.env.local` is ig
 - Remove every topic to see the start screen
 - Add a public Instagram, Facebook or X post link to the feed
 
+## How posts are chosen
+
+Thousands of posts a day use a word like "cricket", so the word alone is not enough.
+
+1. **Only established accounts.** YouTube channels with 500,000+ subscribers; verified Bluesky accounts; Mastodon accounts with 1,000+ followers; for Instagram, X and Facebook, known official and news accounts, or a verified sharer. If a topic has fewer than five of these, the next best are allowed, but never the smallest.
+2. **Best first.** Followers count most, then views or likes, and a post loses points as it gets older (`lib/trust.ts`).
+3. **Cricket starts with today's matches.** Internationals, then leagues such as the IPL and Big Bash, then yesterday's results and tomorrow. Posts about those matches move up. Videos under a minute and "live score" streams are left out.
+
 ## Where the data comes from
 
 | Data | Service | Why |
 |---|---|---|
-| Videos | YouTube Data API | Official search with a free daily limit |
+| Videos | YouTube Data API | Official search with a free daily limit; also gives subscribers and views, used for ranking |
+| Today's cricket | [Wikipedia](https://en.wikipedia.org/wiki/Portal:Cricket) season pages (CC BY-SA) | Internationals and leagues in one open source, with scorecard links |
 | Posts | Mastodon public hashtags | Open and free |
-| Posts | Bluesky public search (popular posts from the last 2 days) | Open and free, no key |
+| Posts | Bluesky public search (verified or widely followed accounts, last 2 days) | Open and free, no key |
 | Instagram, X, Facebook | Public posts whose links people shared on Bluesky, checked with each platform's official embed service | These platforms have no free public search; scraping would break their rules |
 | Trending topics | Bluesky | Open and free; hidden if unavailable |
 
@@ -48,6 +57,10 @@ The key stays on the server and is never sent to the browser. `.env.local` is ig
 
 - `lib/http.ts`: timeouts, saved results, shared requests
 - `lib/sources.ts`: one function per platform
+- `lib/trust.ts`: scores posts by followers, views or likes, and age
+- `lib/known.ts`: official and news accounts we trust on Instagram, X and Facebook
+- `lib/cricket.ts`: reads today's cricket matches
+- `app/Matches.tsx`: the row of matches
 - `lib/bluesky.ts`: Bluesky search
 - `lib/shared.ts`: finds shared Instagram, X and Facebook posts
 - `lib/similar.ts`: removes near-copies
@@ -80,10 +93,12 @@ The first screen lies on real newspaper pages from the early 1900s. They are dec
 
 ## Known limits
 
-- "Top stories" are recent posts with a clear title and picture. They are not ranked by importance.
+- A big account is not always a good one. Followers and views are a simple measure of trust, not proof.
+- Only cricket has a list of matches. Other sports get ranked posts, not fixtures.
+- Volunteers update Wikipedia, so a result can appear some hours after the match. It has no live scores.
 - Topics match words, not meaning, so an off-topic post that contains the word can appear.
 - "Updated" shows when the app last checked. To save free limits, YouTube results can be up to 30 minutes old.
-- Each topic uses its own YouTube search, so many topics use the free limit faster.
+- Each topic uses its own YouTube search (cricket uses two), so many topics use the free limit faster.
 - Bluesky's keyless search is not guaranteed; if it refuses, the feed says so and carries on.
 - Instagram, X and Facebook show only posts that someone shared on Bluesky, not everything on those platforms. If Bluesky is down, these three stop too.
 - Facebook doesn't give the creator or time, so the feed shows who shared the post and when.

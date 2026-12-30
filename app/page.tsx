@@ -13,6 +13,7 @@ import AddLink from "./AddLink.tsx";
 import Explore, { GLOBE, PopularWords } from "./Explore.tsx";
 import { NAMES, PlatformIcon } from "./icons.tsx";
 import type { Topic } from "./pens.ts";
+import Matches from "./Matches.tsx";
 import Post, { timeAgo } from "./Post.tsx";
 import Summary from "./Summary.tsx";
 import TopicBox, { Suggestions } from "./TopicBox.tsx";
@@ -46,6 +47,9 @@ function read<T>(key: string, fallback: T): T {
 function write(key: string, value: unknown) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode: keep for this visit */ }
 }
+
+// The server sends the best posts first, so "Newest first" sorts them here.
+const timeOf = (i: FeedItem) => i.publishedAt ?? i.sharedBy?.at ?? "";
 
 /** Take one item from each platform and topic in turn, so a busy one doesn't hide the others. */
 function mix(items: FeedItem[]): FeedItem[] {
@@ -170,7 +174,7 @@ export default function FeedPage() {
   const matching = found.filter((i) => (!source || i.source === source) && (!kind || i.kind === kind));
   // A post added by link may also have been found by the search; show it once.
   const mine = added.filter((i) => (!source || i.source === source) && (!kind || (i.kind ?? "text") === kind));
-  const shown = [...mine, ...(newest ? matching : leadWithPicture(mix(matching))).filter((i) => !added.some((a) => a.id === i.id))];
+  const shown = [...mine, ...(newest ? [...matching].sort((a, b) => timeOf(b).localeCompare(timeOf(a))) : leadWithPicture(mix(matching))).filter((i) => !added.some((a) => a.id === i.id))];
   const coloured = colouredPosts(shown);
   const stories = useMemo(() => topStories(mix(found), topics.map((t) => t.keyword)), [found, topics]);
   const popular = useMemo(() => popularWords(found, topics.map((t) => t.keyword)), [found, topics]);
@@ -212,6 +216,8 @@ export default function FeedPage() {
         {notAdded && <p role="status" className="mt-6 text-lg">You already follow {MAX_KEYWORDS} topics. Remove one to add “{notAdded}”.</p>}
         {!explore && !full && <div className="mt-3 sm:mt-6"><Suggestions topics={topics} onAdd={add} oneRow /></div>}
       </SiteHeader>
+
+      {!explore && query && <div className="-mt-px bg-violet text-white"><Matches topics={query} /></div>}
 
       {/* The violet stage: a globe to start with, or the top stories of the feed. */}
       {explore ? (
@@ -311,7 +317,7 @@ export default function FeedPage() {
                 filter(null, null);
                 toTop();
               }} />
-              <p className="text-sm text-soft">Videos are from the last 7 days and Bluesky posts from the last 2. Instagram, X and Facebook posts are public ones whose links people shared on Bluesky.</p>
+              <p className="text-sm text-soft">Only bigger accounts are shown: the most followed, watched and liked come first. Videos are from the last 7 days and Bluesky posts from the last 2. Instagram, X and Facebook posts are public ones whose links people shared on Bluesky.</p>
             </aside>
           </div>
         )}
